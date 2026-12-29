@@ -10,6 +10,7 @@ from typer.testing import CliRunner
 from openbag import __version__
 from openbag.github import GitHubIssue, RepositoryFile, RepositoryMetadata
 from openbag.main import app
+from openbag.repository import LoadedFile
 
 runner = CliRunner()
 
@@ -82,11 +83,24 @@ def test_analyse_local_git_and_github_targets(monkeypatch, tmp_path: Path) -> No
         "openbag.cli.commands.list_github_repository_files",
         lambda target, ref=None: [RepositoryFile(path="README.md", size=100)],
     )
+    monkeypatch.setattr(
+        "openbag.cli.commands.load_github_repository_files",
+        lambda target, ref=None: [
+            LoadedFile(
+                path="README.md",
+                content="# Hello\nWorld\n",
+                language="markdown",
+                size=14,
+                line_count=2,
+            )
+        ],
+    )
 
     gh_result = runner.invoke(app, ["analyse", "https://github.com/octocat/Hello-World"])
     assert gh_result.exit_code == 0
     assert "octocat/Hello-World" in gh_result.stdout
     assert "README.md" in gh_result.stdout
+    assert "Chunks Generated" in gh_result.stdout
 
     bad_result = runner.invoke(app, ["analyse", str(tmp_path / "does-not-exist")])
     assert bad_result.exit_code == 1

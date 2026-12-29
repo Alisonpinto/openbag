@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from pathlib import Path
 from typing import Annotated
 
@@ -23,6 +24,13 @@ from openbag.github import (
     list_local_git_files,
     load_local_git_repository,
     parse_github_repo_url,
+)
+from openbag.repository import (
+    CodeChunk,
+    LoadedFile,
+    chunk_repository,
+    load_github_repository_files,
+    load_local_repository_files,
 )
 
 console = Console()
@@ -70,7 +78,12 @@ def _resolve_github_slug(repo_target: str) -> str:
     return metadata.github_slug
 
 
-def _render_repository_summary(metadata: RepositoryMetadata, files: list[RepositoryFile]) -> None:
+def _render_repository_summary(
+    metadata: RepositoryMetadata,
+    files: list[RepositoryFile],
+    loaded_files: list[LoadedFile],
+    chunks: list[CodeChunk],
+) -> None:
     """Render a Rich summary table for a GitHub or local Git repository."""
     table = Table(
         title=f"Repository: {metadata.full_name}",
@@ -93,10 +106,17 @@ def _render_repository_summary(metadata: RepositoryMetadata, files: list[Reposit
     if metadata.url:
         table.add_row("URL / Remote", metadata.url)
     table.add_row("Files Discovered", str(len(files)))
+    table.add_row("Files Processed", str(len(loaded_files)))
+    table.add_row("Chunks Generated", str(len(chunks)))
 
-    sample_paths = ", ".join(f.path for f in files[:5])
+    lang_counts = Counter(f.language for f in loaded_files if f.language != "unknown")
+    if lang_counts:
+        lang_summary = ", ".join(f"{lang} ({count})" for lang, count in lang_counts.most_common(6))
+        table.add_row("Languages Detected", lang_summary)
+
+    sample_paths = ", ".join(f.path for f in loaded_files[:5] or files[:5])
     if sample_paths:
-        suffix = " ..." if len(files) > 5 else ""
+        suffix = " ..." if len(loaded_files or files) > 5 else ""
         table.add_row("Sample Files", f"{sample_paths}{suffix}")
 
     console.print(table)
@@ -131,6 +151,7 @@ def analyse_command(
         if _is_github_target(target):
             metadata = fetch_github_repository(target)
             files = list_github_repository_files(target, ref=metadata.default_branch)
+            loaded_files = load_github_repository_files(target, ref=metadata.default_branch)
         else:
             local_path = Path(target)
             if not local_path.exists():
@@ -140,15 +161,17 @@ def analyse_command(
                 )
             metadata = load_local_git_repository(local_path)
             files = list_local_git_files(local_path)
+            loaded_files = load_local_repository_files(local_path)
     except GitHubServiceError as exc:
         _render_error("Repository Error", str(exc))
         raise typer.Exit(code=1) from exc
 
-    _render_repository_summary(metadata, files)
+    chunks = chunk_repository(loaded_files)
+    _render_repository_summary(metadata, files, loaded_files, chunks)
     render_phase_notice(
-        "Code parsing & vector indexing",
-        "Phase 3–4",
-        "Chunking, embeddings, and ChromaDB storage will be added next.",
+        "Embedding generation & vector indexing",
+        "Phase 4",
+        "Embeddings and ChromaDB storage will be added next.",
     )
 
 
