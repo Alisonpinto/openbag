@@ -8,6 +8,7 @@ from typing import Annotated
 
 import typer
 from rich.console import Console
+from rich.markdown import Markdown
 from rich.panel import Panel
 from rich.table import Table
 
@@ -25,6 +26,7 @@ from openbag.github import (
     load_local_git_repository,
     parse_github_repo_url,
 )
+from openbag.llm import LLMError, OllamaClient
 from openbag.rag import IndexResult, RAGPipeline
 from openbag.repository import (
     CodeChunk,
@@ -187,10 +189,9 @@ def analyse_command(
 
     _render_repository_summary(metadata, files, loaded_files, chunks, index_result)
     if index_result is not None:
-        render_phase_notice(
-            "LLM answer generation",
-            "Phase 5",
-            "Repository is indexed! Ollama integration will generate natural-language answers.",
+        console.print(
+            f"[green]Indexed {index_result.chunks_indexed} chunks.[/green] "
+            'Ask questions with [cyan]openbag ask "..."[/cyan].'
         )
 
 
@@ -219,15 +220,20 @@ def ask_command(
         int,
         typer.Option("--top-k", "-k", min=1, max=20, help="Number of code chunks to retrieve."),
     ] = 5,
+    model: Annotated[
+        str | None,
+        typer.Option("--model", "-m", help="Override the configured Ollama model name."),
+    ] = None,
 ) -> None:
-    """Retrieve relevant repository context for a question."""
+    """Ask a natural-language question about the analysed repository."""
     try:
         repo_name = _resolve_repo_name(repo)
     except GitHubServiceError as exc:
         _render_error("Repository Error", str(exc))
         raise typer.Exit(code=1) from exc
 
-    matches = RAGPipeline().retrieve_context(repo_name, question, top_k=top_k)
+    pipeline = RAGPipeline()
+    matches = pipeline.retrieve_context(repo_name, question, top_k=top_k)
     if not matches:
         console.print(
             Panel(
@@ -238,6 +244,19 @@ def ask_command(
             )
         )
         return
+
+    llm = OllamaClient(model=model)
+    try:
+        rag_answer = pipeline.answer_question(repo_name, question, llm=llm, top_k=top_k)
+        console.print(
+            Panel(
+                Markdown(rag_answer.answer),
+                title=f"OpenBag Answer ({llm.model})",
+                border_style="green",
+            )
+        )
+    except LLMError as exc:
+        _render_error("LLM Inference Error", str(exc))
 
     table = Table(
         title=f"Retrieved Context — {repo_name}",
@@ -259,11 +278,6 @@ def ask_command(
         )
 
     console.print(table)
-    render_phase_notice(
-        "Ollama LLM answer synthesis",
-        "Phase 5",
-        "Retrieved context above will be passed to Ollama in Phase 5.",
-    )
 
 
 def issues_command(

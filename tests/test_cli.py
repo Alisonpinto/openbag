@@ -9,8 +9,9 @@ from typer.testing import CliRunner
 
 from openbag import __version__
 from openbag.github import GitHubIssue, RepositoryFile, RepositoryMetadata
+from openbag.llm import LLMError
 from openbag.main import app
-from openbag.rag import IndexResult
+from openbag.rag import IndexResult, RAGAnswer
 from openbag.repository import LoadedFile
 from openbag.vectorstore import StoredMatch
 
@@ -154,23 +155,31 @@ def test_issues_and_explain_issue_commands(monkeypatch) -> None:
     assert "alice" in explain_result.stdout
 
 
-def test_ask_command_with_mocked_rag(monkeypatch) -> None:
-    """Ask command renders retrieved context table for a repository."""
+def test_ask_command_with_mocked_rag_and_llm(monkeypatch) -> None:
+    """Ask command renders LLM answer and retrieved context table."""
+    sample_match = StoredMatch(
+        chunk_id="app.py:1-5:0",
+        content="def main(): pass",
+        file_path="app.py",
+        language="python",
+        start_line=1,
+        end_line=5,
+        symbol_name="main",
+        symbol_kind="function",
+        distance=0.123,
+    )
     monkeypatch.setattr(
         "openbag.cli.commands.RAGPipeline.retrieve_context",
-        lambda self, repo_name, query, top_k=5: [
-            StoredMatch(
-                chunk_id="app.py:1-5:0",
-                content="def main(): pass",
-                file_path="app.py",
-                language="python",
-                start_line=1,
-                end_line=5,
-                symbol_name="main",
-                symbol_kind="function",
-                distance=0.123,
-            )
-        ],
+        lambda self, repo_name, query, top_k=5: [sample_match],
+    )
+    monkeypatch.setattr(
+        "openbag.cli.commands.RAGPipeline.answer_question",
+        lambda self, repo_name, query, llm=None, top_k=5: RAGAnswer(
+            question=query,
+            repo_name=repo_name,
+            answer="The entrypoint is `main()` in `app.py:1-5`.",
+            matches=[sample_match],
+        ),
     )
 
     result = runner.invoke(
@@ -178,9 +187,21 @@ def test_ask_command_with_mocked_rag(monkeypatch) -> None:
         ["ask", "Where is main?", "--repo", "https://github.com/octocat/Hello-World"],
     )
     assert result.exit_code == 0
+    assert "OpenBag Answer" in result.stdout
     assert "Retrieved Context" in result.stdout
     assert "app.py" in result.stdout
-    assert "main" in result.stdout
+
+    def raise_llm_error(*args, **kwargs):
+        raise LLMError("Cannot connect to Ollama")
+
+    monkeypatch.setattr("openbag.cli.commands.RAGPipeline.answer_question", raise_llm_error)
+    fallback_result = runner.invoke(
+        app,
+        ["ask", "Where is main?", "--repo", "https://github.com/octocat/Hello-World"],
+    )
+    assert fallback_result.exit_code == 0
+    assert "LLM Inference Error" in fallback_result.stdout
+    assert "Retrieved Context" in fallback_result.stdout
 
 
 def test_roadmap_stub_commands() -> None:

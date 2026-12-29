@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel
 
+from openbag.llm import LLMProvider, OllamaClient, build_codebase_qa_prompt
 from openbag.rag.retriever import RepositoryRetriever
 from openbag.repository.chunker import CodeChunk
 from openbag.vectorstore.chroma import StoredMatch, sanitize_collection_name
@@ -15,6 +16,15 @@ class IndexResult(BaseModel):
     repo_name: str
     collection_name: str
     chunks_indexed: int
+
+
+class RAGAnswer(BaseModel):
+    """Generated answer paired with the retrieved source chunks."""
+
+    question: str
+    repo_name: str
+    answer: str
+    matches: list[StoredMatch]
 
 
 class RAGPipeline:
@@ -45,6 +55,26 @@ class RAGPipeline:
     ) -> list[StoredMatch]:
         """Retrieve ranked code chunks matching a query."""
         return self.retriever.retrieve(repo_name, query, top_k=top_k)
+
+    def answer_question(
+        self,
+        repo_name: str,
+        question: str,
+        llm: LLMProvider | None = None,
+        top_k: int | None = None,
+    ) -> RAGAnswer:
+        """Retrieve repository context and synthesize an answer using an LLM."""
+        matches = self.retrieve_context(repo_name, question, top_k=top_k)
+        context = self.format_context(matches)
+        system_prompt, user_prompt = build_codebase_qa_prompt(question, context, repo_name)
+        provider = llm or OllamaClient()
+        answer = provider.generate(user_prompt, system_prompt=system_prompt)
+        return RAGAnswer(
+            question=question,
+            repo_name=repo_name,
+            answer=answer,
+            matches=matches,
+        )
 
     @staticmethod
     def format_context(matches: list[StoredMatch]) -> str:
