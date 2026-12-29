@@ -139,13 +139,29 @@ def test_issues_and_explain_issue_commands(monkeypatch) -> None:
         lambda slug, number: sample_issue,
     )
 
+    monkeypatch.setattr(
+        "openbag.cli.commands.RAGPipeline.retrieve_context",
+        lambda self, repo_name, query, top_k=5: [],
+    )
+    monkeypatch.setattr(
+        "openbag.cli.commands.OllamaClient.generate",
+        lambda self, prompt, system_prompt=None: (
+            '{"difficulty": "beginner", "estimated_complexity": "Low", '
+            '"required_skills": ["Python", "Unit testing"], '
+            '"relevant_files": ["openbag/config.py"], '
+            '"rationale": "Isolated config test addition.", '
+            '"suggested_starting_point": "Add tests in tests/test_config.py."}'
+        ),
+    )
+
     issues_result = runner.invoke(
         app,
         ["issues", "--repo", "https://github.com/octocat/Hello-World", "--level", "beginner"],
     )
     assert issues_result.exit_code == 0
-    assert "Add unit tests" in issues_result.stdout
-    assert "good first issue" in issues_result.stdout
+    assert "Classified Issues" in issues_result.stdout
+    assert "Add unit" in issues_result.stdout
+    assert "Beginner" in issues_result.stdout
 
     explain_result = runner.invoke(
         app,
@@ -153,7 +169,8 @@ def test_issues_and_explain_issue_commands(monkeypatch) -> None:
     )
     assert explain_result.exit_code == 0
     assert "Add unit tests" in explain_result.stdout
-    assert "alice" in explain_result.stdout
+    assert "Why this classification?" in explain_result.stdout
+    assert "Suggested Starting Point:" in explain_result.stdout
 
 
 def test_ask_command_with_mocked_rag_and_llm(monkeypatch) -> None:

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from openbag.intelligence import RepositoryAnalyzer
+from openbag.config import DifficultyLevel
+from openbag.github import GitHubIssue, IssueComment
+from openbag.intelligence import IssueClassifier, RepositoryAnalyzer
 from openbag.llm import LLMError
 from openbag.rag import RAGPipeline, RepositoryRetriever
 from openbag.repository import CodeChunk, LoadedFile, chunk_repository
@@ -114,3 +116,51 @@ def test_explain_architecture_with_llm_and_fallback() -> None:
     fallback = offline_analyzer.explain_architecture("demo/repo", files, chunks)
     assert "demo/repo" in fallback.overview
     assert "ollama serve" in fallback.overview
+
+
+def test_issue_classifier_with_llm_and_heuristic_fallback() -> None:
+    """IssueClassifier parses LLM JSON output and falls back to heuristics when offline."""
+    pipeline, _, _ = _build_indexed_pipeline()
+    issue_easy = GitHubIssue(
+        number=42,
+        title="Fix validation bug in config",
+        body="Settings validation should reject negative top_k.",
+        labels=["good first issue"],
+        url="https://github.com/demo/repo/issues/42",
+        comments=[IssueComment(author="maintainer", body="Check app/config.py")],
+        comments_count=1,
+    )
+    issue_hard = GitHubIssue(
+        number=99,
+        title="Refactor async architecture for concurrency",
+        body="Major refactor across modules to prevent race conditions.",
+        labels=["architecture", "breaking"],
+        url="https://github.com/demo/repo/issues/99",
+        comments_count=8,
+    )
+
+    json_reply = (
+        '```json\n{"difficulty": "beginner", "estimated_complexity": "Low", '
+        '"required_skills": ["Python", "Unit testing"], '
+        '"relevant_files": ["app/config.py"], '
+        '"rationale": "Isolated validation change.", '
+        '"suggested_starting_point": "Add a Pydantic validator in app/config.py."}\n```'
+    )
+    llm_classifier = IssueClassifier(pipeline=pipeline, llm=_FakeLLM(json_reply))
+    analysis = llm_classifier.classify_issue("demo/repo", issue_easy)
+    assert analysis.difficulty == DifficultyLevel.BEGINNER
+    assert analysis.estimated_complexity == "Low"
+    assert analysis.relevant_files == ["app/config.py"]
+    assert "Pydantic validator" in analysis.suggested_starting_point
+
+    offline_classifier = IssueClassifier(pipeline=pipeline, llm=_FailingLLM())
+    beginner_only = offline_classifier.classify_issues(
+        "demo/repo",
+        [issue_easy, issue_hard],
+        level=DifficultyLevel.BEGINNER,
+    )
+    assert [item.issue_number for item in beginner_only] == [42]
+
+    hard_analysis = offline_classifier.classify_issue("demo/repo", issue_hard)
+    assert hard_analysis.difficulty == DifficultyLevel.ADVANCED
+    assert hard_analysis.estimated_complexity == "High"

@@ -26,7 +26,7 @@ from openbag.github import (
     load_local_git_repository,
     parse_github_repo_url,
 )
-from openbag.intelligence import FileReference, RepositoryAnalyzer
+from openbag.intelligence import FileReference, IssueClassifier, RepositoryAnalyzer
 from openbag.llm import LLMError, OllamaClient
 from openbag.rag import IndexResult, RAGPipeline
 from openbag.repository import (
@@ -416,8 +416,12 @@ def issues_command(
         DifficultyLevel | None,
         typer.Option("--level", "-l", help="Filter issues by estimated difficulty."),
     ] = None,
+    model: Annotated[
+        str | None,
+        typer.Option("--model", "-m", help="Override the configured Ollama model name."),
+    ] = None,
 ) -> None:
-    """List open GitHub issues for a repository."""
+    """List and classify open GitHub issues for a repository."""
     try:
         slug = _resolve_github_slug(repo)
         issues = fetch_open_issues(slug, limit=limit)
@@ -431,23 +435,39 @@ def issues_command(
         )
         return
 
-    table = Table(title=f"Open Issues — {slug}", show_header=True, header_style="bold cyan")
+    classifier = IssueClassifier(llm=OllamaClient(model=model))
+    analyses = classifier.classify_issues(slug, issues, level=level)
+    if not analyses:
+        level_label = level.value if level else "requested"
+        console.print(
+            Panel(
+                f"No open issues matched difficulty [bold]{level_label}[/bold] for {slug}.",
+                title="GitHub Issues",
+            )
+        )
+        return
+
+    table = Table(title=f"Classified Issues — {slug}", show_header=True, header_style="bold cyan")
     table.add_column("#", style="bold", width=6)
     table.add_column("Title")
+    table.add_column("Difficulty")
+    table.add_column("Complexity")
+    table.add_column("Relevant Files")
     table.add_column("Labels")
-    table.add_column("Comments", justify="right")
 
-    for issue in issues:
-        labels = ", ".join(issue.labels) if issue.labels else "-"
-        table.add_row(str(issue.number), issue.title, labels, str(issue.comments_count))
+    for item in analyses:
+        labels = ", ".join(item.labels) if item.labels else "-"
+        files = ", ".join(item.relevant_files[:3]) if item.relevant_files else "-"
+        table.add_row(
+            str(item.issue_number),
+            item.title,
+            item.difficulty.value.capitalize(),
+            item.estimated_complexity,
+            files,
+            labels,
+        )
 
     console.print(table)
-    if level is not None:
-        render_phase_notice(
-            f"AI difficulty filtering (--level {level.value})",
-            "Phase 7",
-            "Showing unfiltered open issues until Phase 7 issue classification is implemented.",
-        )
 
 
 def explain_issue_command(
@@ -459,8 +479,12 @@ def explain_issue_command(
         str,
         typer.Option("--repo", "-r", help="Local Git path, GitHub URL, or owner/repo slug."),
     ] = ".",
+    model: Annotated[
+        str | None,
+        typer.Option("--model", "-m", help="Override the configured Ollama model name."),
+    ] = None,
 ) -> None:
-    """Fetch and display details for a specific GitHub issue."""
+    """Analyse and explain a specific GitHub issue with difficulty and starting point."""
     try:
         slug = _resolve_github_slug(repo)
         issue = fetch_issue_detail(slug, issue_number)
@@ -468,23 +492,25 @@ def explain_issue_command(
         _render_error("Issue Retrieval Error", str(exc))
         raise typer.Exit(code=1) from exc
 
-    labels = ", ".join(issue.labels) if issue.labels else "None"
-    excerpt = (
-        (issue.body[:400] + "...") if len(issue.body) > 400 else (issue.body or "No description.")
-    )
+    classifier = IssueClassifier(llm=OllamaClient(model=model))
+    analysis = classifier.classify_issue(slug, issue)
+
+    skills = ", ".join(analysis.required_skills) or "None"
+    files = ", ".join(analysis.relevant_files) or "None (index repo for file matches)"
+    labels = ", ".join(analysis.labels) if analysis.labels else "None"
     body = (
-        f"[bold]{issue.title}[/bold]\n"
-        f"[dim]State:[/dim] {issue.state}  |  [dim]Author:[/dim] {issue.author or 'unknown'}  |  "
-        f"[dim]Comments:[/dim] {issue.comments_count}\n"
-        f"[dim]Labels:[/dim] {labels}\n"
-        f"[dim]URL:[/dim] {issue.url}\n\n"
-        f"{excerpt}"
+        f"[bold]{analysis.title}[/bold]\n\n"
+        f"[bold cyan]Difficulty:[/bold cyan] {analysis.difficulty.value.capitalize()} "
+        f"({analysis.estimated_complexity} complexity)\n"
+        f"[bold cyan]Required Skills:[/bold cyan] {skills}\n"
+        f"[bold cyan]Relevant Files:[/bold cyan] {files}\n"
+        f"[bold cyan]Labels:[/bold cyan] {labels}\n"
+        f"[bold cyan]URL:[/bold cyan] {analysis.url}\n\n"
+        f"[bold]Why this classification?[/bold]\n{analysis.rationale}\n\n"
+        f"[bold]Suggested Starting Point:[/bold]\n{analysis.suggested_starting_point}"
     )
-    console.print(Panel(body, title=f"{slug} #{issue.number}", border_style="cyan"))
-    render_phase_notice(
-        "AI issue difficulty & code-context analysis",
-        "Phase 7",
-        "Automated complexity estimation and file suggestions will be added in Phase 7.",
+    console.print(
+        Panel(body, title=f"Issue #{analysis.issue_number} — {slug}", border_style="cyan")
     )
 
 
