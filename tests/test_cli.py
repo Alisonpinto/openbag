@@ -9,9 +9,10 @@ from typer.testing import CliRunner
 
 from openbag import __version__
 from openbag.github import GitHubIssue, RepositoryFile, RepositoryMetadata
+from openbag.intelligence import FileReference, RepositoryAnswer
 from openbag.llm import LLMError
 from openbag.main import app
-from openbag.rag import IndexResult, RAGAnswer
+from openbag.rag import IndexResult
 from openbag.repository import LoadedFile
 from openbag.vectorstore import StoredMatch
 
@@ -173,12 +174,20 @@ def test_ask_command_with_mocked_rag_and_llm(monkeypatch) -> None:
         lambda self, repo_name, query, top_k=5: [sample_match],
     )
     monkeypatch.setattr(
-        "openbag.cli.commands.RAGPipeline.answer_question",
-        lambda self, repo_name, query, llm=None, top_k=5: RAGAnswer(
+        "openbag.cli.commands.RepositoryAnalyzer.ask_repository",
+        lambda self, repo_name, query, top_k=5: RepositoryAnswer(
             question=query,
             repo_name=repo_name,
             answer="The entrypoint is `main()` in `app.py:1-5`.",
-            matches=[sample_match],
+            references=[
+                FileReference(
+                    file_path="app.py",
+                    start_line=1,
+                    end_line=5,
+                    symbol_name="main",
+                    symbol_kind="function",
+                )
+            ],
         ),
     )
 
@@ -188,13 +197,13 @@ def test_ask_command_with_mocked_rag_and_llm(monkeypatch) -> None:
     )
     assert result.exit_code == 0
     assert "OpenBag Answer" in result.stdout
-    assert "Retrieved Context" in result.stdout
-    assert "app.py" in result.stdout
+    assert "File References" in result.stdout
+    assert "app.py:1-5" in result.stdout
 
     def raise_llm_error(*args, **kwargs):
         raise LLMError("Cannot connect to Ollama")
 
-    monkeypatch.setattr("openbag.cli.commands.RAGPipeline.answer_question", raise_llm_error)
+    monkeypatch.setattr("openbag.cli.commands.RepositoryAnalyzer.ask_repository", raise_llm_error)
     fallback_result = runner.invoke(
         app,
         ["ask", "Where is main?", "--repo", "https://github.com/octocat/Hello-World"],
@@ -202,6 +211,45 @@ def test_ask_command_with_mocked_rag_and_llm(monkeypatch) -> None:
     assert fallback_result.exit_code == 0
     assert "LLM Inference Error" in fallback_result.stdout
     assert "Retrieved Context" in fallback_result.stdout
+
+
+def test_architecture_and_explain_symbol_commands(monkeypatch, tmp_path: Path) -> None:
+    """Architecture and explain-symbol CLI commands render expected output."""
+    git_dir = tmp_path / "arch_repo"
+    git_dir.mkdir()
+    repo = Repo.init(git_dir)
+    (git_dir / "app.py").write_text("def run():\n    return 1\n", encoding="utf-8")
+    repo.index.add(["app.py"])
+
+    monkeypatch.setattr(
+        "openbag.cli.commands.RAGPipeline.retrieve_context",
+        lambda self, repo_name, query, top_k=8: [
+            StoredMatch(
+                chunk_id="app.py:1-2:0",
+                content="def run():\n    return 1",
+                file_path="app.py",
+                language="python",
+                start_line=1,
+                end_line=2,
+                symbol_name="run",
+                symbol_kind="function",
+            )
+        ],
+    )
+    monkeypatch.setattr(
+        "openbag.cli.commands.OllamaClient.generate",
+        lambda self, prompt, system_prompt=None: "Single-module app centered on `app.py`.",
+    )
+
+    arch_result = runner.invoke(app, ["architecture", str(git_dir), "--no-index"])
+    assert arch_result.exit_code == 0
+    assert "Architecture" in arch_result.stdout
+    assert "Single-module app" in arch_result.stdout
+
+    sym_result = runner.invoke(app, ["explain-symbol", "run", "--repo", str(git_dir)])
+    assert sym_result.exit_code == 0
+    assert "Symbol: run" in sym_result.stdout
+    assert "app.py:1-2" in sym_result.stdout
 
 
 def test_roadmap_stub_commands() -> None:

@@ -26,6 +26,7 @@ from openbag.github import (
     load_local_git_repository,
     parse_github_repo_url,
 )
+from openbag.intelligence import FileReference, RepositoryAnalyzer
 from openbag.llm import LLMError, OllamaClient
 from openbag.rag import IndexResult, RAGPipeline
 from openbag.repository import (
@@ -127,6 +128,25 @@ def _render_repository_summary(
     if sample_paths:
         suffix = " ..." if len(loaded_files or files) > 5 else ""
         table.add_row("Sample Files", f"{sample_paths}{suffix}")
+
+    console.print(table)
+
+
+def _render_references(references: list[FileReference], title: str) -> None:
+    """Render a Rich table of file and line-range references."""
+    if not references:
+        return
+    table = Table(title=title, show_header=True, header_style="bold cyan")
+    table.add_column("Location", style="bold")
+    table.add_column("Symbol")
+    table.add_column("Kind")
+
+    for ref in references:
+        table.add_row(
+            ref.format_location(),
+            ref.symbol_name or "-",
+            ref.symbol_kind or "-",
+        )
 
     console.print(table)
 
@@ -246,38 +266,135 @@ def ask_command(
         return
 
     llm = OllamaClient(model=model)
+    analyzer = RepositoryAnalyzer(pipeline=pipeline, llm=llm)
     try:
-        rag_answer = pipeline.answer_question(repo_name, question, llm=llm, top_k=top_k)
+        repo_answer = analyzer.ask_repository(repo_name, question, top_k=top_k)
         console.print(
             Panel(
-                Markdown(rag_answer.answer),
+                Markdown(repo_answer.answer),
                 title=f"OpenBag Answer ({llm.model})",
                 border_style="green",
             )
         )
+        _render_references(repo_answer.references, f"File References — {repo_name}")
     except LLMError as exc:
         _render_error("LLM Inference Error", str(exc))
-
-    table = Table(
-        title=f"Retrieved Context — {repo_name}",
-        show_header=True,
-        header_style="bold cyan",
-    )
-    table.add_column("File", style="bold")
-    table.add_column("Lines", justify="right")
-    table.add_column("Symbol")
-    table.add_column("Distance", justify="right")
-
-    for match in matches:
-        symbol = match.symbol_name or "-"
-        table.add_row(
-            match.file_path,
-            f"{match.start_line}-{match.end_line}",
-            symbol,
-            f"{match.distance:.3f}",
+        _render_references(
+            RepositoryAnalyzer.extract_references(matches),
+            f"Retrieved Context — {repo_name}",
         )
 
-    console.print(table)
+
+def architecture_command(
+    target: Annotated[
+        str,
+        typer.Argument(help="Local repository path or GitHub repository URL."),
+    ] = ".",
+    model: Annotated[
+        str | None,
+        typer.Option("--model", "-m", help="Override the configured Ollama model name."),
+    ] = None,
+    index: Annotated[
+        bool,
+        typer.Option("--index/--no-index", help="Index chunks before generating overview."),
+    ] = True,
+) -> None:
+    """Explain the architecture, directories, and key modules of a repository."""
+    try:
+        if _is_github_target(target):
+            metadata = fetch_github_repository(target)
+            loaded_files = load_github_repository_files(target, ref=metadata.default_branch)
+        else:
+            local_path = Path(target)
+            if not local_path.exists():
+                raise GitHubServiceError(
+                    f"Target '{target}' is neither an existing local path "
+                    "nor a valid GitHub repository URL."
+                )
+            metadata = load_local_git_repository(local_path)
+            loaded_files = load_local_repository_files(local_path)
+    except GitHubServiceError as exc:
+        _render_error("Repository Error", str(exc))
+        raise typer.Exit(code=1) from exc
+
+    chunks = chunk_repository(loaded_files)
+    pipeline = RAGPipeline()
+    if index and chunks:
+        pipeline.index_repository(metadata.full_name, chunks)
+
+    analyzer = RepositoryAnalyzer(pipeline=pipeline, llm=OllamaClient(model=model))
+    summary = analyzer.explain_architecture(metadata.full_name, loaded_files, chunks)
+
+    console.print(
+        Panel(
+            Markdown(summary.overview),
+            title=f"Architecture — {summary.repo_name}",
+            border_style="cyan",
+        )
+    )
+    if summary.top_directories:
+        console.print(f"[bold]Top Directories:[/bold] {', '.join(summary.top_directories)}")
+    if summary.key_symbols:
+        console.print(f"[bold]Key Symbols:[/bold] {', '.join(summary.key_symbols[:8])}")
+    _render_references(summary.references, f"Referenced Files — {summary.repo_name}")
+
+
+def explain_symbol_command(
+    symbol_name: Annotated[
+        str,
+        typer.Argument(help="Function or class name to explain."),
+    ],
+    repo: Annotated[
+        str,
+        typer.Option("--repo", "-r", help="Local Git path, GitHub URL, or owner/repo slug."),
+    ] = ".",
+    top_k: Annotated[
+        int,
+        typer.Option("--top-k", "-k", min=1, max=20, help="Number of code chunks to retrieve."),
+    ] = 5,
+    model: Annotated[
+        str | None,
+        typer.Option("--model", "-m", help="Override the configured Ollama model name."),
+    ] = None,
+) -> None:
+    """Explain a specific function or class in the analysed repository."""
+    try:
+        repo_name = _resolve_repo_name(repo)
+    except GitHubServiceError as exc:
+        _render_error("Repository Error", str(exc))
+        raise typer.Exit(code=1) from exc
+
+    pipeline = RAGPipeline()
+    matches = pipeline.retrieve_context(repo_name, symbol_name, top_k=top_k)
+    if not matches:
+        console.print(
+            Panel(
+                f"No indexed chunks found for [bold]{repo_name}[/bold].\n"
+                f"Run [cyan]openbag analyse {repo}[/cyan] first.",
+                title="No Index Found",
+                border_style="yellow",
+            )
+        )
+        return
+
+    llm = OllamaClient(model=model)
+    analyzer = RepositoryAnalyzer(pipeline=pipeline, llm=llm)
+    try:
+        result = analyzer.explain_symbol(repo_name, symbol_name, top_k=top_k)
+        console.print(
+            Panel(
+                Markdown(result.answer),
+                title=f"Symbol: {symbol_name} ({llm.model})",
+                border_style="green",
+            )
+        )
+        _render_references(result.references, f"File References — {symbol_name}")
+    except LLMError as exc:
+        _render_error("LLM Inference Error", str(exc))
+        _render_references(
+            RepositoryAnalyzer.extract_references(matches),
+            f"Matching Locations — {symbol_name}",
+        )
 
 
 def issues_command(
@@ -385,7 +502,9 @@ def register_commands(app: typer.Typer) -> None:
     app.command(name="version")(version_command)
     app.command(name="config")(config_command)
     app.command(name="analyse")(analyse_command)
+    app.command(name="architecture")(architecture_command)
     app.command(name="ask")(ask_command)
+    app.command(name="explain-symbol")(explain_symbol_command)
     app.command(name="issues")(issues_command)
     app.command(name="explain-issue")(explain_issue_command)
     app.command(name="recommend")(recommend_command)
