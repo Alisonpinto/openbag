@@ -9,11 +9,12 @@ import typer
 from openbag import __version__
 from openbag.cli import register_commands
 from openbag.cli.commands import console
+from openbag.cli.interactive import run_interactive_shell
 
 app = typer.Typer(
     name="openbag",
     help="AI-powered CLI assistant for understanding open-source repositories.",
-    no_args_is_help=True,
+    no_args_is_help=False,
     rich_markup_mode="rich",
 )
 
@@ -24,8 +25,9 @@ def _version_callback(value: bool) -> None:
         raise typer.Exit()
 
 
-@app.callback()
+@app.callback(invoke_without_command=True)
 def main(
+    ctx: typer.Context,
     version: Annotated[
         bool,
         typer.Option(
@@ -38,6 +40,8 @@ def main(
     ] = False,
 ) -> None:
     """OpenBag CLI root callback."""
+    if ctx.invoked_subcommand is None:
+        run_interactive_shell(console, app)
 
 
 register_commands(app)
