@@ -4,6 +4,8 @@
 
 OpenBag combines local-first Retrieval-Augmented Generation (RAG), Tree-sitter source-code parsing, ChromaDB vector search, GitHub API integration, and local LLM inference via Ollama to help developers explore unfamiliar codebases and find issues suited to their skills.
 
+![OpenBag Terminal Interface](screenshot/image.png)
+
 ## Prerequisites
 
 - Python 3.10+
