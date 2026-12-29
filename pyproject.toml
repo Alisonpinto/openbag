@@ -18,6 +18,8 @@ dependencies = [
     "GitPython>=3.1.43",
     "tree-sitter>=0.23.0",
     "tree-sitter-python>=0.23.0",
+    "chromadb>=1.0.0",
+    "sentence-transformers>=3.0.0",
 ]
 
 [project.optional-dependencies]

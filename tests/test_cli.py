@@ -10,7 +10,9 @@ from typer.testing import CliRunner
 from openbag import __version__
 from openbag.github import GitHubIssue, RepositoryFile, RepositoryMetadata
 from openbag.main import app
+from openbag.rag import IndexResult
 from openbag.repository import LoadedFile
+from openbag.vectorstore import StoredMatch
 
 runner = CliRunner()
 
@@ -53,19 +55,27 @@ def test_analyse_local_git_and_github_targets(monkeypatch, tmp_path: Path) -> No
     assert non_git_result.exit_code == 1
     assert "Repository Error" in non_git_result.stdout
 
-    # Valid local Git repo
+    # Valid local Git repo (use --no-index to avoid model download in unit tests)
     git_dir = tmp_path / "local_repo"
     git_dir.mkdir()
     repo = Repo.init(git_dir)
     (git_dir / "main.py").write_text("x = 1\n", encoding="utf-8")
     repo.index.add(["main.py"])
 
-    local_result = runner.invoke(app, ["analyse", str(git_dir)])
+    local_result = runner.invoke(app, ["analyse", str(git_dir), "--no-index"])
     assert local_result.exit_code == 0
     assert "Local Git" in local_result.stdout
     assert "main.py" in local_result.stdout
 
-    # Mocked GitHub URL
+    # Mocked GitHub URL with mocked RAGPipeline indexing
+    monkeypatch.setattr(
+        "openbag.cli.commands.RAGPipeline.index_repository",
+        lambda self, repo_name, chunks, reset=True: IndexResult(
+            repo_name=repo_name,
+            collection_name="openbag_octocat_Hello-World",
+            chunks_indexed=len(chunks),
+        ),
+    )
     monkeypatch.setattr(
         "openbag.cli.commands.fetch_github_repository",
         lambda target: RepositoryMetadata(
@@ -144,9 +154,37 @@ def test_issues_and_explain_issue_commands(monkeypatch) -> None:
     assert "alice" in explain_result.stdout
 
 
+def test_ask_command_with_mocked_rag(monkeypatch) -> None:
+    """Ask command renders retrieved context table for a repository."""
+    monkeypatch.setattr(
+        "openbag.cli.commands.RAGPipeline.retrieve_context",
+        lambda self, repo_name, query, top_k=5: [
+            StoredMatch(
+                chunk_id="app.py:1-5:0",
+                content="def main(): pass",
+                file_path="app.py",
+                language="python",
+                start_line=1,
+                end_line=5,
+                symbol_name="main",
+                symbol_kind="function",
+                distance=0.123,
+            )
+        ],
+    )
+
+    result = runner.invoke(
+        app,
+        ["ask", "Where is main?", "--repo", "https://github.com/octocat/Hello-World"],
+    )
+    assert result.exit_code == 0
+    assert "Retrieved Context" in result.stdout
+    assert "app.py" in result.stdout
+    assert "main" in result.stdout
+
+
 def test_roadmap_stub_commands() -> None:
-    """Stubbed Phase 4-8 commands accept valid arguments and reject invalid ones."""
-    assert runner.invoke(app, ["ask", "Explain architecture"]).exit_code == 0
+    """Stubbed Phase 7-8 commands accept valid arguments and reject invalid ones."""
     assert runner.invoke(app, ["issues", "--level", "expert"]).exit_code != 0
     assert runner.invoke(app, ["explain-issue", "0"]).exit_code != 0
     assert runner.invoke(app, ["recommend"]).exit_code == 0

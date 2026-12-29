@@ -25,6 +25,7 @@ from openbag.github import (
     load_local_git_repository,
     parse_github_repo_url,
 )
+from openbag.rag import IndexResult, RAGPipeline
 from openbag.repository import (
     CodeChunk,
     LoadedFile,
@@ -83,6 +84,7 @@ def _render_repository_summary(
     files: list[RepositoryFile],
     loaded_files: list[LoadedFile],
     chunks: list[CodeChunk],
+    index_result: IndexResult | None = None,
 ) -> None:
     """Render a Rich summary table for a GitHub or local Git repository."""
     table = Table(
@@ -108,6 +110,11 @@ def _render_repository_summary(
     table.add_row("Files Discovered", str(len(files)))
     table.add_row("Files Processed", str(len(loaded_files)))
     table.add_row("Chunks Generated", str(len(chunks)))
+    if index_result is not None:
+        table.add_row(
+            "Vector Index",
+            f"{index_result.chunks_indexed} chunks in '{index_result.collection_name}'",
+        )
 
     lang_counts = Counter(f.language for f in loaded_files if f.language != "unknown")
     if lang_counts:
@@ -145,6 +152,13 @@ def analyse_command(
         str,
         typer.Argument(help="Local repository path or GitHub repository URL."),
     ],
+    index: Annotated[
+        bool,
+        typer.Option(
+            "--index/--no-index",
+            help="Generate embeddings and store chunks in ChromaDB.",
+        ),
+    ] = True,
 ) -> None:
     """Analyse a local Git repository or GitHub repository URL."""
     try:
@@ -167,12 +181,29 @@ def analyse_command(
         raise typer.Exit(code=1) from exc
 
     chunks = chunk_repository(loaded_files)
-    _render_repository_summary(metadata, files, loaded_files, chunks)
-    render_phase_notice(
-        "Embedding generation & vector indexing",
-        "Phase 4",
-        "Embeddings and ChromaDB storage will be added next.",
-    )
+    index_result: IndexResult | None = None
+    if index and chunks:
+        index_result = RAGPipeline().index_repository(metadata.full_name, chunks)
+
+    _render_repository_summary(metadata, files, loaded_files, chunks, index_result)
+    if index_result is not None:
+        render_phase_notice(
+            "LLM answer generation",
+            "Phase 5",
+            "Repository is indexed! Ollama integration will generate natural-language answers.",
+        )
+
+
+def _resolve_repo_name(repo_target: str) -> str:
+    """Resolve the repository identifier used as the ChromaDB collection key."""
+    if _is_github_target(repo_target):
+        return parse_github_repo_url(repo_target)
+    local_path = Path(repo_target)
+    if not local_path.exists():
+        raise GitHubServiceError(
+            f"Target '{repo_target}' is neither an existing local path nor a valid GitHub URL."
+        )
+    return load_local_git_repository(local_path).full_name
 
 
 def ask_command(
@@ -180,12 +211,58 @@ def ask_command(
         str,
         typer.Argument(help="Natural-language question about the analysed codebase."),
     ],
+    repo: Annotated[
+        str,
+        typer.Option("--repo", "-r", help="Local Git path, GitHub URL, or owner/repo slug."),
+    ] = ".",
+    top_k: Annotated[
+        int,
+        typer.Option("--top-k", "-k", min=1, max=20, help="Number of code chunks to retrieve."),
+    ] = 5,
 ) -> None:
-    """Ask a question about the analysed repository."""
+    """Retrieve relevant repository context for a question."""
+    try:
+        repo_name = _resolve_repo_name(repo)
+    except GitHubServiceError as exc:
+        _render_error("Repository Error", str(exc))
+        raise typer.Exit(code=1) from exc
+
+    matches = RAGPipeline().retrieve_context(repo_name, question, top_k=top_k)
+    if not matches:
+        console.print(
+            Panel(
+                f"No indexed chunks found for [bold]{repo_name}[/bold].\n"
+                f"Run [cyan]openbag analyse {repo}[/cyan] first.",
+                title="No Index Found",
+                border_style="yellow",
+            )
+        )
+        return
+
+    table = Table(
+        title=f"Retrieved Context — {repo_name}",
+        show_header=True,
+        header_style="bold cyan",
+    )
+    table.add_column("File", style="bold")
+    table.add_column("Lines", justify="right")
+    table.add_column("Symbol")
+    table.add_column("Distance", justify="right")
+
+    for match in matches:
+        symbol = match.symbol_name or "-"
+        table.add_row(
+            match.file_path,
+            f"{match.start_line}-{match.end_line}",
+            symbol,
+            f"{match.distance:.3f}",
+        )
+
+    console.print(table)
     render_phase_notice(
-        f"Codebase Q&A ('{question}')",
-        "Phase 4–6",
-        "RAG retrieval and Ollama LLM integration are not yet enabled.",
+        "Ollama LLM answer synthesis",
+        "Phase 5",
+        "Retrieved context above will be passed to Ollama in Phase 5.",
     )
 
 
