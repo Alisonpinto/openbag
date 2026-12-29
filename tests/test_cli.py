@@ -1,0 +1,138 @@
+"""Tests for the OpenBag Typer CLI."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from git import Repo
+from typer.testing import CliRunner
+
+from openbag import __version__
+from openbag.github import GitHubIssue, RepositoryFile, RepositoryMetadata
+from openbag.main import app
+
+runner = CliRunner()
+
+
+def test_help_and_version() -> None:
+    """Root help and version flags exit cleanly."""
+    help_result = runner.invoke(app, ["--help"])
+    assert help_result.exit_code == 0
+    assert "analyse" in help_result.stdout
+    assert "explain-issue" in help_result.stdout
+
+    version_flag = runner.invoke(app, ["--version"])
+    assert version_flag.exit_code == 0
+    assert __version__ in version_flag.stdout
+
+    version_cmd = runner.invoke(app, ["version"])
+    assert version_cmd.exit_code == 0
+    assert __version__ in version_cmd.stdout
+
+
+def test_config_command_masks_token(monkeypatch, tmp_path: Path) -> None:
+    """Config command renders settings table and masks GitHub token."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("OPENBAG_GITHUB_TOKEN", "ghp_secret_value")
+
+    result = runner.invoke(app, ["config"])
+
+    assert result.exit_code == 0
+    assert "OpenBag Configuration" in result.stdout
+    assert "*** (configured)" in result.stdout
+    assert "ghp_secret_value" not in result.stdout
+
+
+def test_analyse_local_git_and_github_targets(monkeypatch, tmp_path: Path) -> None:
+    """Analyse inspects local Git repos and mocked GitHub URLs, rejecting invalid targets."""
+    # Non-git directory should fail cleanly
+    non_git = tmp_path / "plain_dir"
+    non_git.mkdir()
+    non_git_result = runner.invoke(app, ["analyse", str(non_git)])
+    assert non_git_result.exit_code == 1
+    assert "Repository Error" in non_git_result.stdout
+
+    # Valid local Git repo
+    git_dir = tmp_path / "local_repo"
+    git_dir.mkdir()
+    repo = Repo.init(git_dir)
+    (git_dir / "main.py").write_text("x = 1\n", encoding="utf-8")
+    repo.index.add(["main.py"])
+
+    local_result = runner.invoke(app, ["analyse", str(git_dir)])
+    assert local_result.exit_code == 0
+    assert "Local Git" in local_result.stdout
+    assert "main.py" in local_result.stdout
+
+    # Mocked GitHub URL
+    monkeypatch.setattr(
+        "openbag.cli.commands.fetch_github_repository",
+        lambda target: RepositoryMetadata(
+            full_name="octocat/Hello-World",
+            description="Test repo",
+            default_branch="main",
+            language="Python",
+            stars=10,
+            open_issues_count=2,
+            url="https://github.com/octocat/Hello-World",
+            github_slug="octocat/Hello-World",
+        ),
+    )
+    monkeypatch.setattr(
+        "openbag.cli.commands.list_github_repository_files",
+        lambda target, ref=None: [RepositoryFile(path="README.md", size=100)],
+    )
+
+    gh_result = runner.invoke(app, ["analyse", "https://github.com/octocat/Hello-World"])
+    assert gh_result.exit_code == 0
+    assert "octocat/Hello-World" in gh_result.stdout
+    assert "README.md" in gh_result.stdout
+
+    bad_result = runner.invoke(app, ["analyse", str(tmp_path / "does-not-exist")])
+    assert bad_result.exit_code == 1
+    assert "Repository Error" in bad_result.stdout
+
+
+def test_issues_and_explain_issue_commands(monkeypatch) -> None:
+    """Issues and explain-issue render mocked GitHub issues."""
+    sample_issue = GitHubIssue(
+        number=42,
+        title="Add unit tests",
+        body="Please add tests for config loading.",
+        labels=["good first issue"],
+        url="https://github.com/octocat/Hello-World/issues/42",
+        author="alice",
+        comments_count=2,
+    )
+    monkeypatch.setattr(
+        "openbag.cli.commands.fetch_open_issues",
+        lambda slug, limit=10: [sample_issue],
+    )
+    monkeypatch.setattr(
+        "openbag.cli.commands.fetch_issue_detail",
+        lambda slug, number: sample_issue,
+    )
+
+    issues_result = runner.invoke(
+        app,
+        ["issues", "--repo", "https://github.com/octocat/Hello-World", "--level", "beginner"],
+    )
+    assert issues_result.exit_code == 0
+    assert "Add unit tests" in issues_result.stdout
+    assert "good first issue" in issues_result.stdout
+
+    explain_result = runner.invoke(
+        app,
+        ["explain-issue", "42", "--repo", "https://github.com/octocat/Hello-World"],
+    )
+    assert explain_result.exit_code == 0
+    assert "Add unit tests" in explain_result.stdout
+    assert "alice" in explain_result.stdout
+
+
+def test_roadmap_stub_commands() -> None:
+    """Stubbed Phase 4-8 commands accept valid arguments and reject invalid ones."""
+    assert runner.invoke(app, ["ask", "Explain architecture"]).exit_code == 0
+    assert runner.invoke(app, ["issues", "--level", "expert"]).exit_code != 0
+    assert runner.invoke(app, ["explain-issue", "0"]).exit_code != 0
+    assert runner.invoke(app, ["recommend"]).exit_code == 0
