@@ -13,7 +13,7 @@ from rich.panel import Panel
 from rich.table import Table
 
 from openbag import __version__
-from openbag.config import DifficultyLevel, get_settings
+from openbag.config import DeveloperProfile, DifficultyLevel, get_settings
 from openbag.github import (
     GitHubServiceError,
     RepositoryFile,
@@ -29,6 +29,7 @@ from openbag.github import (
 from openbag.intelligence import FileReference, IssueClassifier, RepositoryAnalyzer
 from openbag.llm import LLMError, OllamaClient
 from openbag.rag import IndexResult, RAGPipeline
+from openbag.recommendations import RecommendationEngine
 from openbag.repository import (
     CodeChunk,
     LoadedFile,
@@ -514,13 +515,95 @@ def explain_issue_command(
     )
 
 
-def recommend_command() -> None:
+def recommend_command(
+    repo: Annotated[
+        str,
+        typer.Option("--repo", "-r", help="Local Git path, GitHub URL, or owner/repo slug."),
+    ] = ".",
+    limit: Annotated[
+        int,
+        typer.Option("--limit", "-n", min=1, max=20, help="Maximum recommendations to display."),
+    ] = 5,
+    level: Annotated[
+        DifficultyLevel | None,
+        typer.Option("--level", "-l", help="Filter recommendations by difficulty."),
+    ] = None,
+    min_score: Annotated[
+        float,
+        typer.Option("--min-score", min=0.0, max=1.0, help="Minimum match score (0.0 to 1.0)."),
+    ] = 0.0,
+    language: Annotated[
+        list[str] | None,
+        typer.Option("--language", help="Override developer languages (repeatable)."),
+    ] = None,
+    experience: Annotated[
+        DifficultyLevel | None,
+        typer.Option("--experience", "-e", help="Override developer experience level."),
+    ] = None,
+    model: Annotated[
+        str | None,
+        typer.Option("--model", "-m", help="Override the configured Ollama model name."),
+    ] = None,
+) -> None:
     """Recommend GitHub issues matched to your developer skill profile."""
-    render_phase_notice(
-        "Personalised issue recommendations",
-        "Phase 8",
-        "Skill-profile matching and recommendation ranking are not yet enabled.",
+    try:
+        slug = _resolve_github_slug(repo)
+        issues = fetch_open_issues(slug, limit=max(limit * 2, 10))
+    except GitHubServiceError as exc:
+        _render_error("Recommendation Error", str(exc))
+        raise typer.Exit(code=1) from exc
+
+    if not issues:
+        console.print(
+            Panel(f"No open issues found for [bold]{slug}[/bold].", title="Recommendations")
+        )
+        return
+
+    base_profile = get_settings().developer_profile
+    profile = DeveloperProfile(
+        languages=language if language is not None else base_profile.languages,
+        experience=experience or base_profile.experience,
+        knowledge=base_profile.knowledge,
     )
+
+    classifier = IssueClassifier(llm=OllamaClient(model=model))
+    analyses = classifier.classify_issues(slug, issues)
+    recommendations = RecommendationEngine(profile=profile).recommend(
+        analyses,
+        profile=profile,
+        level=level,
+        min_score=min_score,
+        limit=limit,
+    )
+
+    if not recommendations:
+        console.print(
+            Panel(
+                f"No issues matched your filters for [bold]{slug}[/bold].",
+                title="Recommendations",
+            )
+        )
+        return
+
+    console.print(
+        f"[bold]Profile:[/bold] experience={profile.experience.value}, "
+        f"languages={', '.join(profile.languages) or 'any'}, "
+        f"knowledge={', '.join(profile.knowledge) or 'any'}"
+    )
+    for rec in recommendations:
+        matched = ", ".join(rec.matched_skills) or "General fit"
+        files = ", ".join(rec.relevant_files[:4]) or "Not yet mapped"
+        body = (
+            f"[bold]{rec.title}[/bold]\n\n"
+            f"[bold cyan]Match Score:[/bold cyan] {int(rec.match_score * 100)}%  |  "
+            f"[bold cyan]Difficulty:[/bold cyan] {rec.difficulty.value.capitalize()}\n"
+            f"[bold cyan]Matched Skills:[/bold cyan] {matched}\n"
+            f"[bold cyan]Relevant Files:[/bold cyan] {files}\n"
+            f"[bold cyan]Why Suitable:[/bold cyan] {rec.why_suitable}\n"
+            f"[bold cyan]Starting Point:[/bold cyan] {rec.suggested_starting_point}\n"
+            f"[bold cyan]URL:[/bold cyan] {rec.url}"
+        )
+        console.print(Panel(body, title=f"Issue #{rec.issue_number}", border_style="green"))
 
 
 def register_commands(app: typer.Typer) -> None:

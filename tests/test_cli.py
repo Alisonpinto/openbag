@@ -269,8 +269,55 @@ def test_architecture_and_explain_symbol_commands(monkeypatch, tmp_path: Path) -
     assert "app.py:1-2" in sym_result.stdout
 
 
+def test_recommend_command(monkeypatch) -> None:
+    """Recommend command ranks issues for the provided skill profile."""
+    sample_issue = GitHubIssue(
+        number=42,
+        title="Add Python unit tests",
+        body="Add unit tests for config.",
+        labels=["good first issue"],
+        url="https://github.com/octocat/Hello-World/issues/42",
+        author="alice",
+        comments_count=1,
+    )
+    monkeypatch.setattr(
+        "openbag.cli.commands.fetch_open_issues",
+        lambda slug, limit=10: [sample_issue],
+    )
+    monkeypatch.setattr(
+        "openbag.cli.commands.RAGPipeline.retrieve_context",
+        lambda self, repo_name, query, top_k=5: [],
+    )
+    monkeypatch.setattr(
+        "openbag.cli.commands.OllamaClient.generate",
+        lambda self, prompt, system_prompt=None: (
+            '{"difficulty": "beginner", "estimated_complexity": "Low", '
+            '"required_skills": ["Python", "Unit testing"], '
+            '"relevant_files": ["openbag/config.py"], '
+            '"rationale": "Isolated test addition.", '
+            '"suggested_starting_point": "Add tests in tests/test_config.py."}'
+        ),
+    )
+
+    result = runner.invoke(
+        app,
+        [
+            "recommend",
+            "--repo",
+            "https://github.com/octocat/Hello-World",
+            "--language",
+            "Python",
+            "--experience",
+            "beginner",
+        ],
+    )
+    assert result.exit_code == 0
+    assert "Issue #42" in result.stdout
+    assert "Match Score:" in result.stdout
+    assert "Python" in result.stdout
+
+
 def test_roadmap_stub_commands() -> None:
-    """Stubbed Phase 7-8 commands accept valid arguments and reject invalid ones."""
+    """Invalid argument rejections behave as expected."""
     assert runner.invoke(app, ["issues", "--level", "expert"]).exit_code != 0
     assert runner.invoke(app, ["explain-issue", "0"]).exit_code != 0
-    assert runner.invoke(app, ["recommend"]).exit_code == 0

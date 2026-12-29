@@ -1,2 +1,83 @@
-# openbag
-AI-powered CLI assistant for understanding open-source repositories and discovering contribution opportunities made using RAG
+# OpenBag
+
+**AI-powered CLI assistant for understanding open-source repositories and discovering contribution opportunities.**
+
+OpenBag combines local-first Retrieval-Augmented Generation (RAG), Tree-sitter source-code parsing, ChromaDB vector search, GitHub API integration, and local LLM inference via Ollama to help developers explore unfamiliar codebases and find issues suited to their skills.
+
+## Prerequisites
+
+- Python 3.10+
+- Git
+- [Ollama](https://ollama.com/) (for local LLM synthesis, e.g. `ollama pull llama3.2`)
+
+## Installation
+
+```bash
+git clone https://github.com/Alisonpinto/openbag.git
+cd openbag
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+```
+
+## Configuration
+
+Copy `.env.example` to `.env` and adjust as needed:
+
+```bash
+cp .env.example .env
+```
+
+Key settings (all prefixed with `OPENBAG_`):
+- `OPENBAG_OLLAMA_BASE_URL` (default: `http://localhost:11434`)
+- `OPENBAG_OLLAMA_MODEL` (default: `llama3.2`)
+- `OPENBAG_EMBEDDING_MODEL` (default: `BAAI/bge-small-en-v1.5`)
+- `OPENBAG_VECTOR_DB_DIR` (default: `.openbag/chroma`)
+- `OPENBAG_GITHUB_TOKEN` (optional; increases GitHub API rate limits)
+- `OPENBAG_DEV_LANGUAGES`, `OPENBAG_DEV_EXPERIENCE`, `OPENBAG_DEV_KNOWLEDGE`
+
+Inspect active settings at any time (secrets masked):
+
+```bash
+openbag config
+```
+
+## Usage
+
+```bash
+# Analyse and index a local repository or GitHub URL
+openbag analyse .
+openbag analyse https://github.com/owner/repository
+
+# Explain project architecture
+openbag architecture .
+
+# Ask questions about the indexed codebase
+openbag ask "How is configuration loaded?"
+
+# Explain a specific function or class
+openbag explain-symbol OpenBagSettings
+
+# List and classify open GitHub issues
+openbag issues --level beginner
+
+# Explain a specific GitHub issue
+openbag explain-issue 42
+
+# Get personalised issue recommendations
+openbag recommend --language python --experience beginner
+```
+
+See [docs/cli-reference.md](docs/cli-reference.md) for full command options.
+
+## Development
+
+```bash
+pytest -v
+ruff check .
+ruff format --check .
+```
+
+## License
+
+MIT License — see [LICENSE](LICENSE).
