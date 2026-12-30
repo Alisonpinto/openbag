@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import shlex
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import click
@@ -21,7 +21,7 @@ from openbag.config import get_settings
 from openbag.github import GitHubServiceError, load_local_git_repository
 from openbag.intelligence import RepositoryAnalyzer
 from openbag.llm import LLMError, OllamaClient
-from openbag.rag import RAGPipeline
+from openbag.rag import ConversationManager, RAGPipeline
 
 # Charcoal dark surface palette
 _BG_SURFACE = "on #1c1c1e"
@@ -60,6 +60,7 @@ class InteractiveState:
     """Mutable session state for the interactive OpenBag shell."""
 
     model: str
+    conversation: ConversationManager = field(default_factory=ConversationManager)
 
 
 _WORDMARK_LINES = (
@@ -202,7 +203,7 @@ def _render_interactive_help(console: Console) -> None:
     table.add_row("/model [name]", "Show or switch the active Ollama model")
     table.add_row("/retry", "Retry connection to the Ollama server")
     table.add_row("/config", "Show active OpenBag configuration")
-    table.add_row("/clear", "Clear and redraw the welcome header")
+    table.add_row("/clear", "Clear conversation history and redraw the welcome header")
     table.add_row("/exit", "Exit OpenBag")
     console.print(table)
 
@@ -275,7 +276,12 @@ def _handle_model_command(console: Console, state: InteractiveState, args: list[
         )
 
 
-def _handle_question(console: Console, question: str, model: str | None = None) -> None:
+def _handle_question(
+    console: Console,
+    question: str,
+    model: str | None = None,
+    conversation: ConversationManager | None = None,
+) -> None:
     """Answer a repository question from the interactive prompt without auto-downloading."""
     cwd = Path.cwd()
     try:
@@ -293,7 +299,8 @@ def _handle_question(console: Console, question: str, model: str | None = None) 
         return
 
     pipeline = RAGPipeline()
-    matches = pipeline.retrieve_context(repo_name, question)
+    retrieval_query = pipeline._build_retrieval_query(question, conversation)
+    matches = pipeline.retrieve_context(repo_name, retrieval_query)
     if not matches:
         console.print(
             Panel(
@@ -308,7 +315,11 @@ def _handle_question(console: Console, question: str, model: str | None = None) 
 
     llm = OllamaClient(model=model)
     analyzer = RepositoryAnalyzer(pipeline=pipeline, llm=llm)
-    refs, token_stream = analyzer.stream_ask_repository(repo_name, question)
+    refs, token_stream = analyzer.stream_ask_repository(
+        repo_name,
+        question,
+        conversation=conversation,
+    )
     result = render_streaming_answer(
         console=console,
         token_stream=token_stream,
@@ -340,8 +351,10 @@ def handle_interactive_input(
         _render_interactive_help(console)
         return True
     if lowered in {"/clear", "clear"}:
+        active_state.conversation.clear()
         console.clear()
         render_welcome(console, model=active_state.model)
+        console.print(f"  [{_TEXT_MUTED}]Conversation history cleared.[/{_TEXT_MUTED}]")
         return True
     if lowered in {"/retry", "/connect"}:
         _handle_retry(console, active_state)
@@ -370,7 +383,12 @@ def handle_interactive_input(
             console.print(f"[red]{exc.format_message()}[/red]")
         return True
 
-    _handle_question(console, stripped, model=active_state.model)
+    _handle_question(
+        console,
+        stripped,
+        model=active_state.model,
+        conversation=active_state.conversation,
+    )
     return True
 
 
