@@ -10,6 +10,8 @@ from typer.testing import CliRunner
 
 from openbag import __version__
 from openbag.cli.interactive import InteractiveState, handle_interactive_input, render_welcome
+from openbag.cli.streaming import render_streaming_answer
+from openbag.intelligence import FileReference
 from openbag.llm import LLMError
 from openbag.main import app
 from openbag.vectorstore import StoredMatch
@@ -113,16 +115,62 @@ def test_interactive_offline_retry_and_question_fallback(monkeypatch) -> None:
         ],
     )
 
-    def offline_ask(self, repo_name, question, top_k=None):
-        raise LLMError("Cannot connect to Ollama")
+    def offline_stream_ask(self, repo_name, question, top_k=None):
+        def _err_gen():
+            raise LLMError("Cannot connect to Ollama")
+            yield ""
 
-    monkeypatch.setattr("openbag.cli.interactive.RepositoryAnalyzer.ask_repository", offline_ask)
+        return [
+            FileReference(
+                file_path="app.py",
+                start_line=1,
+                end_line=5,
+            )
+        ], _err_gen()
+
+    monkeypatch.setattr(
+        "openbag.cli.interactive.RepositoryAnalyzer.stream_ask_repository",
+        offline_stream_ask,
+    )
     assert (
         handle_interactive_input("Where is main?", test_console, lambda _: None, state=state)
         is True
     )
-    assert "Ollama Unavailable" in buf.getvalue()
+    assert "LLM Inference Error" in buf.getvalue()
     assert "app.py:1-5" in buf.getvalue()
+
+
+def test_render_streaming_answer_ctrl_c_and_midstream_error() -> None:
+    """Ctrl+C and mid-stream errors close the stream cleanly and preserve generated text."""
+    buf = StringIO()
+    test_console = Console(file=buf, width=90, force_terminal=False)
+    closed = False
+
+    def interrupt_gen():
+        nonlocal closed
+        try:
+            yield "Partial "
+            raise KeyboardInterrupt
+        finally:
+            closed = True
+
+    res = render_streaming_answer(test_console, interrupt_gen(), title="OpenBag")
+    assert res.interrupted is True
+    assert res.text == "Partial "
+    assert closed is True
+    assert "Generation interrupted." in buf.getvalue()
+
+    err_buf = StringIO()
+    err_console = Console(file=err_buf, width=90, force_terminal=False)
+
+    def drop_gen():
+        yield "First chunk "
+        raise LLMError("Connection interrupted")
+
+    err_res = render_streaming_answer(err_console, drop_gen(), title="OpenBag")
+    assert err_res.error is not None
+    assert err_res.text == "First chunk "
+    assert "Stream Interrupted" in err_buf.getvalue()
 
 
 def test_default_openbag_launch_enters_interactive_welcome(monkeypatch) -> None:

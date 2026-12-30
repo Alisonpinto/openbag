@@ -10,13 +10,13 @@ from pathlib import Path
 import click
 import typer
 from rich.console import Console
-from rich.markdown import Markdown
 from rich.panel import Panel
 from rich.rule import Rule
 from rich.table import Table
 from rich.text import Text
 
 from openbag import __version__
+from openbag.cli.streaming import render_streaming_answer
 from openbag.config import get_settings
 from openbag.github import GitHubServiceError, load_local_git_repository
 from openbag.intelligence import RepositoryAnalyzer
@@ -308,26 +308,15 @@ def _handle_question(console: Console, question: str, model: str | None = None) 
 
     llm = OllamaClient(model=model)
     analyzer = RepositoryAnalyzer(pipeline=pipeline, llm=llm)
-    try:
-        answer = analyzer.ask_repository(repo_name, question)
-        console.print(
-            Panel(
-                Markdown(answer.answer),
-                title=f"OpenBag ({llm.model})",
-                border_style=_ACCENT,
-                style=_BG_SURFACE,
-            )
-        )
-    except LLMError as exc:
-        console.print(
-            Panel(
-                f"{exc}\n\nShowing matching repository locations instead:",
-                title="Ollama Unavailable",
-                border_style="yellow",
-                style=_BG_SURFACE,
-            )
-        )
-        refs = RepositoryAnalyzer.extract_references(matches)
+    refs, token_stream = analyzer.stream_ask_repository(repo_name, question)
+    result = render_streaming_answer(
+        console=console,
+        token_stream=token_stream,
+        title=f"OpenBag ({llm.model})",
+        border_style=_ACCENT,
+        panel_style=_BG_SURFACE,
+    )
+    if result.error is not None and not result.text:
         for ref in refs:
             console.print(f"  • [bold]{ref.format_location()}[/bold]")
 

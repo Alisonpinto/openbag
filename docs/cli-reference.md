@@ -8,7 +8,7 @@
 | `openbag config` | Display active configuration with secrets masked. |
 | `openbag analyse <target>` | Inspect a local Git repo or GitHub URL, parse files, chunk code, and index into ChromaDB (`--no-index` to skip indexing). |
 | `openbag architecture [target]` | Summarize repository structure, directories, languages, key symbols, and architecture overview. |
-| `openbag ask <question>` | Answer natural-language questions using RAG retrieval and Ollama (`--repo`, `--top-k`, `--model`). |
+| `openbag ask <question>` | Answer natural-language questions using RAG retrieval and Ollama (`--repo`, `--top-k`, `--model`, `--stream/--no-stream`). |
 | `openbag explain-symbol <name>` | Explain a specific function or class (`--repo`, `--top-k`, `--model`). |
 | `openbag issues` | Fetch and classify open GitHub issues (`--repo`, `--limit`, `--level`, `--model`). |
 | `openbag explain-issue <number>` | Show difficulty classification, required skills, relevant files, and starting point for an issue (`--repo`, `--model`). |
@@ -46,3 +46,4 @@ Running `openbag` with no arguments launches the interactive welcome interface:
 2. Pull your desired model manually (for example: `ollama pull llama3.2`).
 3. Configure a custom host or default model via `OPENBAG_OLLAMA_BASE_URL` and `OPENBAG_OLLAMA_MODEL` in `.env`, or override per command with `--model <name>` / `/model <name>`.
 4. If you see **Cannot connect to Ollama**, verify `ollama serve` is running and run `/retry`. If you see **Model not installed**, run `ollama pull <model>`.
+5. **Streaming & Interruption**: Responses stream progressively in a live Markdown panel. Press `Ctrl+C` during generation to close the HTTP stream cleanly and keep the partial response; if the connection drops mid-stream, partial text is preserved alongside the error message.

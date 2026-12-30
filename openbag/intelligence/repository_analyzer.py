@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Iterator
 from pathlib import Path
 
 from pydantic import BaseModel, Field
@@ -99,6 +100,21 @@ class RepositoryAnalyzer:
             answer=rag_answer.answer,
             references=self.extract_references(rag_answer.matches),
         )
+
+    def stream_ask_repository(
+        self,
+        repo_name: str,
+        question: str,
+        top_k: int | None = None,
+    ) -> tuple[list[FileReference], Iterator[str]]:
+        """Stream an answer to a repository question along with deduplicated references."""
+        matches, token_stream = self.pipeline.stream_answer_question(
+            repo_name=repo_name,
+            question=question,
+            llm=self.llm,
+            top_k=top_k,
+        )
+        return self.extract_references(matches), token_stream
 
     def explain_symbol(
         self,

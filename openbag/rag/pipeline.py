@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+
 from pydantic import BaseModel
 
 from openbag.llm import LLMProvider, OllamaClient, build_codebase_qa_prompt
@@ -85,6 +87,30 @@ class RAGPipeline:
             answer=answer,
             matches=matches,
         )
+
+    def stream_answer_question(
+        self,
+        repo_name: str,
+        question: str,
+        llm: LLMProvider | None = None,
+        top_k: int | None = None,
+    ) -> tuple[list[StoredMatch], Iterator[str]]:
+        """Retrieve repository context and stream an LLM answer incrementally."""
+        matches = self.retrieve_context(repo_name, question, top_k=top_k)
+        if not matches:
+            empty_msg = (
+                f"No relevant context was found in the indexed repository `{repo_name}`. "
+                "Try indexing first with `openbag analyse .` or rephrasing your question."
+            )
+            return [], iter([empty_msg])
+
+        context = self.format_context(matches)
+        system_prompt, user_prompt = build_codebase_qa_prompt(question, context, repo_name)
+        provider = llm or OllamaClient()
+        stream_fn = getattr(provider, "stream_generate", None)
+        if callable(stream_fn):
+            return matches, stream_fn(user_prompt, system_prompt=system_prompt)
+        return matches, iter([provider.generate(user_prompt, system_prompt=system_prompt)])
 
     @staticmethod
     def format_context(matches: list[StoredMatch]) -> str:

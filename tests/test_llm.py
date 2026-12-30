@@ -192,3 +192,96 @@ def test_rag_pipeline_answer_question_and_empty_retrieval() -> None:
     assert "auth.py:1-10" in result.answer
     assert "verify_token" in fake_llm.last_prompt
     assert len(result.matches) == 1
+
+    class StreamingFakeLLM(FakeLLM):
+        def stream_generate(self, prompt: str, system_prompt: str | None = None):
+            yield "Auth "
+            yield "uses `auth.py`."
+
+    matches, stream = pipeline.stream_answer_question(
+        "demo/repo",
+        "How is auth handled?",
+        llm=StreamingFakeLLM(),
+        top_k=1,
+    )
+    assert len(matches) == 1
+    assert list(stream) == ["Auth ", "uses `auth.py`."]
+
+
+def test_ollama_stream_generate_progressive_and_done() -> None:
+    """stream_generate yields tokens incrementally from NDJSON chunks until done."""
+    captured_payloads: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured_payloads.append(json.loads(request.content.decode("utf-8")))
+        ndjson = (
+            b'{"message": {"role": "assistant", "content": "See "}, "done": false}\n'
+            b'{"message": {"role": "assistant", "content": "`app.py"}, "done": false}\n'
+            b'{"message": {"role": "assistant", "content": ":1-5`."}, "done": false}\n'
+            b'{"message": {"role": "assistant", "content": ""}, "done": true}\n'
+        )
+        return httpx.Response(200, content=ndjson, request=request)
+
+    client = OllamaClient(
+        model="llama3.2",
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    tokens = list(client.stream_generate("Where is app?"))
+    assert tokens == ["See ", "`app.py", ":1-5`."]
+    assert captured_payloads[0]["stream"] is True
+
+
+def test_ollama_stream_generate_error_cases() -> None:
+    """stream_generate handles empty streams, malformed JSON, timeouts, and mid-stream drops."""
+
+    def empty_stream_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            content=b'{"message": {"content": ""}, "done": true}\n',
+            request=request,
+        )
+
+    empty_client = OllamaClient(
+        http_client=httpx.Client(transport=httpx.MockTransport(empty_stream_handler))
+    )
+    with pytest.raises(LLMError, match="empty response"):
+        list(empty_client.stream_generate("hello"))
+
+    def malformed_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, content=b'{"message": {"content": "hi"}}\n{bad-json', request=request
+        )
+
+    malformed_client = OllamaClient(
+        http_client=httpx.Client(transport=httpx.MockTransport(malformed_handler))
+    )
+    gen = malformed_client.stream_generate("hello")
+    assert next(gen) == "hi"
+    with pytest.raises(LLMError, match="malformed JSON"):
+        next(gen)
+
+    def timeout_handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("Stream timed out", request=request)
+
+    timeout_client = OllamaClient(
+        timeout=5.0,
+        http_client=httpx.Client(transport=httpx.MockTransport(timeout_handler)),
+    )
+    with pytest.raises(LLMError, match="timed out"):
+        list(timeout_client.stream_generate("hello"))
+
+    class _DroppingStream(httpx.SyncByteStream):
+        def __iter__(self):
+            yield b'{"message": {"content": "Partial "}, "done": false}\n'
+            raise httpx.RemoteProtocolError("peer closed connection")
+
+    def dropping_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, stream=_DroppingStream(), request=request)
+
+    dropping_client = OllamaClient(
+        http_client=httpx.Client(transport=httpx.MockTransport(dropping_handler))
+    )
+    stream = dropping_client.stream_generate("hello")
+    assert next(stream) == "Partial "
+    with pytest.raises(LLMError, match="Connection interrupted"):
+        next(stream)
