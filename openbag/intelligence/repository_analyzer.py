@@ -8,6 +8,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
+from openbag.intelligence.technology_detector import TechnologyDetector, TechnologySummary
 from openbag.llm import LLMError, LLMProvider, OllamaClient
 from openbag.rag import ConversationManager, RAGPipeline, build_verified_citations
 from openbag.repository import CodeChunk, LoadedFile
@@ -125,6 +126,19 @@ class RepositoryAnalyzer:
             "attributes, return values, and how it fits into the codebase."
         )
         return self.ask_repository(repo_name=repo_name, question=question, top_k=top_k)
+
+    @staticmethod
+    def analyze_technologies(
+        repo_name: str,
+        loaded_files: list[LoadedFile],
+        all_file_paths: list[str] | None = None,
+    ) -> TechnologySummary:
+        """Detect languages, frameworks, dependencies, package managers, and build tools."""
+        return TechnologyDetector().detect(
+            repo_name=repo_name,
+            loaded_files=loaded_files,
+            all_file_paths=all_file_paths,
+        )
 
     def find_relevant_files(
         self,

@@ -7,12 +7,22 @@ from openbag.intelligence.repository_analyzer import (
     RepositoryAnalyzer,
     RepositoryAnswer,
 )
+from openbag.intelligence.technology_detector import (
+    Dependency,
+    Technology,
+    TechnologyDetector,
+    TechnologySummary,
+)
 
 __all__ = [
     "ArchitectureSummary",
+    "Dependency",
     "FileReference",
     "IssueAnalysis",
     "IssueClassifier",
     "RepositoryAnalyzer",
     "RepositoryAnswer",
+    "Technology",
+    "TechnologyDetector",
+    "TechnologySummary",
 ]

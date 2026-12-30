@@ -27,7 +27,12 @@ from openbag.github import (
     load_local_git_repository,
     parse_github_repo_url,
 )
-from openbag.intelligence import FileReference, IssueClassifier, RepositoryAnalyzer
+from openbag.intelligence import (
+    FileReference,
+    IssueClassifier,
+    RepositoryAnalyzer,
+    TechnologySummary,
+)
 from openbag.llm import LLMError, OllamaClient
 from openbag.rag import IndexResult, RAGPipeline
 from openbag.recommendations import RecommendationEngine
@@ -362,7 +367,126 @@ def architecture_command(
         console.print(f"[bold]Top Directories:[/bold] {', '.join(summary.top_directories)}")
     if summary.key_symbols:
         console.print(f"[bold]Key Symbols:[/bold] {', '.join(summary.key_symbols[:8])}")
+    tech = analyzer.analyze_technologies(metadata.full_name, loaded_files)
+    if tech.frameworks:
+        fw_names = ", ".join(fw.name for fw in tech.frameworks)
+        console.print(f"[bold]Frameworks:[/bold] {fw_names}")
+    if tech.package_managers:
+        console.print(f"[bold]Package Managers:[/bold] {', '.join(tech.package_managers)}")
     _render_references(summary.references, f"Referenced Files — {summary.repo_name}")
+
+
+def _render_technology_summary(summary: TechnologySummary) -> None:
+    """Render a structured Rich report of detected technologies and dependencies."""
+    overview = Table(
+        title=f"Technology Summary — {summary.repo_name}",
+        show_header=True,
+        header_style="bold cyan",
+    )
+    overview.add_column("Category", style="bold")
+    overview.add_column("Detected")
+
+    langs = (
+        ", ".join(f"{lang} ({count})" for lang, count in summary.languages.items())
+        or "None detected"
+    )
+    overview.add_row("Languages", langs)
+    overview.add_row(
+        "Frameworks",
+        ", ".join(fw.name for fw in summary.frameworks) or "None detected",
+    )
+    overview.add_row(
+        "Package Managers",
+        ", ".join(summary.package_managers) or "None detected",
+    )
+    overview.add_row(
+        "Build Tools",
+        ", ".join(summary.build_tools) or "None detected",
+    )
+    overview.add_row(
+        "Dependency Files",
+        ", ".join(summary.dependency_files) or "None found",
+    )
+    if summary.unsupported_files:
+        overview.add_row("Unsupported Manifests", ", ".join(summary.unsupported_files))
+    console.print(overview)
+
+    if not summary.dependency_files and not summary.unsupported_files:
+        console.print(
+            Panel(
+                "No supported dependency configuration files were found in this repository.",
+                title="No Dependency Files",
+                border_style="yellow",
+            )
+        )
+
+    if summary.frameworks:
+        fw_table = Table(title="Frameworks & Libraries", show_header=True, header_style="bold cyan")
+        fw_table.add_column("Name", style="bold")
+        fw_table.add_column("Ecosystem")
+        fw_table.add_column("Confidence")
+        fw_table.add_column("Source")
+        fw_table.add_column("Evidence")
+        for fw in summary.frameworks:
+            fw_table.add_row(fw.name, fw.ecosystem, fw.confidence, fw.source, fw.evidence)
+        console.print(fw_table)
+
+    if summary.dependencies:
+        dep_table = Table(title="Dependencies", show_header=True, header_style="bold cyan")
+        dep_table.add_column("Name", style="bold")
+        dep_table.add_column("Version")
+        dep_table.add_column("Ecosystem")
+        dep_table.add_column("Scope")
+        dep_table.add_column("Source")
+        for dep in summary.dependencies[:40]:
+            dep_table.add_row(
+                dep.name,
+                dep.version or "-",
+                dep.ecosystem,
+                "dev" if dep.dev else "runtime",
+                dep.source,
+            )
+        console.print(dep_table)
+        if len(summary.dependencies) > 40:
+            console.print(f"[dim]Showing 40 of {len(summary.dependencies)} dependencies.[/dim]")
+
+    for warning in summary.warnings:
+        console.print(f"[yellow]Warning:[/yellow] {warning}")
+
+
+def technologies_command(
+    target: Annotated[
+        str,
+        typer.Argument(help="Local repository path or GitHub repository URL."),
+    ] = ".",
+) -> None:
+    """Detect languages, frameworks, dependencies, package managers, and build tools."""
+    try:
+        if _is_github_target(target):
+            metadata = fetch_github_repository(target)
+            raw_files = list_github_repository_files(target, ref=metadata.default_branch)
+            loaded_files = load_github_repository_files(target, ref=metadata.default_branch)
+        else:
+            local_path = Path(target)
+            if not local_path.exists():
+                raise GitHubServiceError(
+                    f"Target '{target}' is neither an existing local path "
+                    "nor a valid GitHub repository URL."
+                )
+            metadata = load_local_git_repository(local_path)
+            raw_files = list_local_git_files(local_path)
+            loaded_files = load_local_repository_files(local_path)
+    except GitHubServiceError as exc:
+        _render_error("Repository Error", str(exc))
+        raise typer.Exit(code=1) from exc
+
+    all_paths = [f.path for f in raw_files]
+    summary = RepositoryAnalyzer.analyze_technologies(
+        repo_name=metadata.full_name,
+        loaded_files=loaded_files,
+        all_file_paths=all_paths,
+    )
+    _render_technology_summary(summary)
 
 
 def explain_symbol_command(
@@ -637,6 +761,7 @@ def register_commands(app: typer.Typer) -> None:
     app.command(name="config")(config_command)
     app.command(name="analyse")(analyse_command)
     app.command(name="architecture")(architecture_command)
+    app.command(name="technologies")(technologies_command)
     app.command(name="ask")(ask_command)
     app.command(name="explain-symbol")(explain_symbol_command)
     app.command(name="issues")(issues_command)

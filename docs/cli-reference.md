@@ -7,7 +7,8 @@
 | `openbag version` / `--version` | Show the installed OpenBag version. |
 | `openbag config` | Display active configuration with secrets masked. |
 | `openbag analyse <target>` | Inspect a local Git repo or GitHub URL, parse files, chunk code, and index into ChromaDB (`--no-index` to skip indexing). |
-| `openbag architecture [target]` | Summarize repository structure, directories, languages, key symbols, and architecture overview. |
+| `openbag architecture [target]` | Summarize repository structure, directories, languages, key symbols, frameworks, and architecture overview. |
+| `openbag technologies [target]` | Detect languages, frameworks, dependencies, package managers, and build tools without executing repository code. |
 | `openbag ask <question>` | Answer natural-language questions using RAG retrieval and Ollama (`--repo`, `--top-k`, `--model`, `--stream/--no-stream`). |
 | `openbag explain-symbol <name>` | Explain a specific function or class (`--repo`, `--top-k`, `--model`). |
 | `openbag issues` | Fetch and classify open GitHub issues (`--repo`, `--limit`, `--level`, `--model`). |
@@ -41,7 +42,7 @@ Running `openbag` with no arguments launches the interactive welcome interface:
 - `/retry`: Retry the connection to the Ollama server and refresh model availability.
 - `/clear`: Reset in-memory conversation history and redraw the welcome header (keeps the ChromaDB index and settings intact).
 - `/analyse [target]`: Analyse and index a repository.
-- `/architecture [target]`, `/issues`, `/explain-issue <n>`, `/recommend`, `/config`, `/clear`, `/help`, `/exit`.
+- `/architecture [target]`, `/technologies [target]`, `/issues`, `/explain-issue <n>`, `/recommend`, `/config`, `/clear`, `/help`, `/exit`.
 
 ## Ollama Setup & Troubleshooting
 
@@ -52,3 +53,4 @@ Running `openbag` with no arguments launches the interactive welcome interface:
 5. **Streaming & Interruption**: Responses stream progressively in a live Markdown panel. Press `Ctrl+C` during generation to close the HTTP stream cleanly and keep the partial response; if the connection drops mid-stream, partial text is preserved alongside the error message.
 6. **Conversation History**: Follow-up questions in the interactive shell automatically include bounded recent conversation history alongside freshly retrieved repository context. History stays strictly in memory, is sent only to your configured Ollama instance, and can be reset at any time with `/clear`.
 7. **Grounded Answers & Citations**: OpenBag derives `path:start-end` file references directly from retrieved ChromaDB chunk metadata and validates citations in generated answers (flagging unverified references rather than guessing). When no sufficiently relevant context is retrieved, OpenBag reports insufficient evidence instead of calling the LLM; answers may still note uncertainty if retrieved snippets are partial.
+8. **Technology Detection**: Supports Python (`requirements*.txt`, `pyproject.toml`, `Pipfile`, `setup.cfg`, static `setup.py`), Node.js (`package.json` + npm/Yarn/pnpm lockfiles), and Java (`pom.xml`, `build.gradle*`). Never executes repository code or installs dependencies; malformed or unsupported manifests produce warnings without blocking the rest of the summary.
