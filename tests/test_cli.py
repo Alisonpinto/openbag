@@ -169,8 +169,8 @@ def test_issues_and_explain_issue_commands(monkeypatch) -> None:
     )
     assert explain_result.exit_code == 0
     assert "Add unit tests" in explain_result.stdout
-    assert "Why this classification?" in explain_result.stdout
-    assert "Suggested Starting Point:" in explain_result.stdout
+    assert "Suggested Implementation Plan" in explain_result.stdout
+    assert "Suggested Tests" in explain_result.stdout
 
 
 def test_ask_command_with_mocked_rag_and_llm(monkeypatch) -> None:

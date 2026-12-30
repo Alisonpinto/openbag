@@ -32,9 +32,11 @@ from openbag.intelligence import (
     ArchitectureReport,
     FileReference,
     IssueClassifier,
+    IssueGuidance,
     OnboardingGuide,
     RepositoryAnalyzer,
     TechnologySummary,
+    format_issue_guidance_markdown,
     format_markdown_report,
     format_onboarding_markdown,
 )
@@ -717,6 +719,85 @@ def issues_command(
     console.print(table)
 
 
+def _render_issue_guidance_terminal(guidance: IssueGuidance, slug: str) -> None:
+    """Render detailed issue guidance in the terminal with Rich."""
+    summary_body = (
+        f"[bold]{guidance.title}[/bold]\n\n"
+        f"[bold cyan]State:[/bold cyan] {guidance.state}  |  "
+        f"[bold cyan]Difficulty:[/bold cyan] {guidance.difficulty.value.capitalize()} "
+        f"({guidance.estimated_complexity} complexity)\n"
+        f"[bold cyan]URL:[/bold cyan] {guidance.url or 'N/A'}\n\n"
+        f"[bold]Summary ({guidance.explanation.source}):[/bold]\n{guidance.explanation.summary}\n\n"
+        f"[bold]Current behavior:[/bold] {guidance.explanation.current_behavior}\n"
+        f"[bold]Expected behavior:[/bold] {guidance.explanation.expected_behavior}\n"
+        f"[bold]Why it matters:[/bold] {guidance.explanation.why_it_matters}"
+    )
+    console.print(
+        Panel(
+            summary_body,
+            title=f"Issue #{guidance.issue_number} — {slug}",
+            border_style="cyan",
+        )
+    )
+
+    if guidance.relevant_files:
+        f_table = Table(title="Relevant Source Files", show_header=True, header_style="bold cyan")
+        f_table.add_column("File", style="bold")
+        f_table.add_column("Lines")
+        f_table.add_column("Score", justify="right")
+        f_table.add_column("Reason")
+        for rf in guidance.relevant_files:
+            f_table.add_row(rf.path, rf.line_range or "-", f"{rf.relevance_score:.2f}", rf.reason)
+        console.print(f_table)
+
+    if guidance.relevant_symbols:
+        s_table = Table(
+            title="Likely Functions & Classes", show_header=True, header_style="bold cyan"
+        )
+        s_table.add_column("Symbol", style="bold")
+        s_table.add_column("Kind")
+        s_table.add_column("Location")
+        s_table.add_column("Reason")
+        for sym in guidance.relevant_symbols:
+            s_table.add_row(sym.name, sym.kind, f"{sym.file_path}:{sym.line_range}", sym.reason)
+        console.print(s_table)
+
+    if guidance.required_skills:
+        sk_table = Table(
+            title="Required & Helpful Skills", show_header=True, header_style="bold cyan"
+        )
+        sk_table.add_column("Skill", style="bold")
+        sk_table.add_column("Level")
+        sk_table.add_column("Reason")
+        for sk in guidance.required_skills:
+            sk_table.add_row(sk.name, sk.level, sk.reason)
+        console.print(sk_table)
+
+    if guidance.implementation_plan:
+        plan_lines = "\n".join(
+            f"{step.step_number}. {step.action}" + (f" (`{step.target}`)" if step.target else "")
+            for step in guidance.implementation_plan
+        )
+        console.print(
+            Panel(plan_lines, title="Suggested Implementation Plan", border_style="green")
+        )
+
+    if guidance.test_suggestions:
+        t_table = Table(title="Suggested Tests", show_header=True, header_style="bold cyan")
+        t_table.add_column("Category", style="bold")
+        t_table.add_column("Target File")
+        t_table.add_column("Status")
+        t_table.add_column("Description")
+        for ts in guidance.test_suggestions:
+            status = "existing" if ts.is_existing_file else "proposed new"
+            t_table.add_row(ts.category, ts.target_file, status, ts.description)
+        console.print(t_table)
+
+    if guidance.uncertainties:
+        for note in guidance.uncertainties:
+            console.print(f"[yellow]Note:[/yellow] {note}")
+
+
 def explain_issue_command(
     issue_number: Annotated[
         int,
@@ -730,8 +811,20 @@ def explain_issue_command(
         str | None,
         typer.Option("--model", "-m", help="Override the configured Ollama model name."),
     ] = None,
+    output_format: Annotated[
+        str,
+        typer.Option("--format", "-f", help="Output format: terminal or markdown."),
+    ] = "terminal",
+    output: Annotated[
+        Path | None,
+        typer.Option("--output", "-o", help="Write generated issue guidance to a file."),
+    ] = None,
+    ai: Annotated[
+        bool,
+        typer.Option("--ai/--no-ai", help="Use Ollama for explanation when available."),
+    ] = True,
 ) -> None:
-    """Analyse and explain a specific GitHub issue with difficulty and starting point."""
+    """Analyse and explain a specific GitHub issue with grounded implementation guidance."""
     try:
         slug = _resolve_github_slug(repo)
         issue = fetch_issue_detail(slug, issue_number)
@@ -739,26 +832,46 @@ def explain_issue_command(
         _render_error("Issue Retrieval Error", str(exc))
         raise typer.Exit(code=1) from exc
 
-    classifier = IssueClassifier(llm=OllamaClient(model=model))
-    analysis = classifier.classify_issue(slug, issue)
+    loaded_files: list[LoadedFile] | None = None
+    local_path = Path(repo)
+    if local_path.exists() and not _is_github_target(repo):
+        try:
+            loaded_files = load_local_repository_files(local_path)
+        except GitHubServiceError:
+            loaded_files = None
 
-    skills = ", ".join(analysis.required_skills) or "None"
-    files = ", ".join(analysis.relevant_files) or "None (index repo for file matches)"
-    labels = ", ".join(analysis.labels) if analysis.labels else "None"
-    body = (
-        f"[bold]{analysis.title}[/bold]\n\n"
-        f"[bold cyan]Difficulty:[/bold cyan] {analysis.difficulty.value.capitalize()} "
-        f"({analysis.estimated_complexity} complexity)\n"
-        f"[bold cyan]Required Skills:[/bold cyan] {skills}\n"
-        f"[bold cyan]Relevant Files:[/bold cyan] {files}\n"
-        f"[bold cyan]Labels:[/bold cyan] {labels}\n"
-        f"[bold cyan]URL:[/bold cyan] {analysis.url}\n\n"
-        f"[bold]Why this classification?[/bold]\n{analysis.rationale}\n\n"
-        f"[bold]Suggested Starting Point:[/bold]\n{analysis.suggested_starting_point}"
+    analyzer = RepositoryAnalyzer(llm=OllamaClient(model=model))
+    guidance = analyzer.explain_issue_guidance(
+        repo_name=slug,
+        issue=issue,
+        loaded_files=loaded_files,
+        use_llm=ai,
     )
-    console.print(
-        Panel(body, title=f"Issue #{analysis.issue_number} — {slug}", border_style="cyan")
-    )
+
+    rendered = format_issue_guidance_markdown(guidance)
+    fmt_lower = output_format.strip().lower()
+    if fmt_lower not in {"terminal", "markdown"}:
+        _render_error(
+            "Format Error",
+            f"Unsupported format '{output_format}'. Use terminal or markdown.",
+        )
+        raise typer.Exit(code=1)
+
+    if output is not None:
+        try:
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_text(rendered, encoding="utf-8")
+            console.print(f"[green]Saved issue guidance to {output}[/green]")
+        except OSError as exc:
+            _render_error("Output Error", f"Failed to write '{output}': {exc}")
+            raise typer.Exit(code=1) from exc
+        if fmt_lower != "terminal":
+            return
+
+    if fmt_lower == "terminal":
+        _render_issue_guidance_terminal(guidance, slug)
+    else:
+        console.print(rendered)
 
 
 def recommend_command(
@@ -931,9 +1044,9 @@ def onboard_command(
         typer.Argument(help="Local repository path or GitHub repository URL."),
     ] = ".",
     output_format: Annotated[
-        OnboardingFormat,
+        str,
         typer.Option("--format", "-f", help="Output format: terminal or markdown."),
-    ] = OnboardingFormat.TERMINAL,
+    ] = "terminal",
     output: Annotated[
         Path | None,
         typer.Option("--output", "-o", help="Write generated onboarding guide to a file."),
