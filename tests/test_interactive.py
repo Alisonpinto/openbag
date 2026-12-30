@@ -9,8 +9,10 @@ from rich.console import Console
 from typer.testing import CliRunner
 
 from openbag import __version__
-from openbag.cli.interactive import handle_interactive_input, render_welcome
+from openbag.cli.interactive import InteractiveState, handle_interactive_input, render_welcome
+from openbag.llm import LLMError
 from openbag.main import app
+from openbag.vectorstore import StoredMatch
 
 
 def test_render_welcome_responsive_and_offline_status(tmp_path: Path) -> None:
@@ -25,6 +27,7 @@ def test_render_welcome_responsive_and_offline_status(tmp_path: Path) -> None:
     assert "Your Open-Source Contribution Companion" in wide_out
     assert "offline" in wide_out
     assert "ollama serve" in wide_out
+    assert "/retry" in wide_out
     assert "Type your question or command..." in wide_out
     assert "Enter submit" in wide_out
 
@@ -38,23 +41,88 @@ def test_render_welcome_responsive_and_offline_status(tmp_path: Path) -> None:
     assert "/help commands" in narrow_out
 
 
-def test_handle_interactive_input_commands_and_exit() -> None:
-    """Interactive handler dispatches slash commands, subcommands, help, and exit."""
+def test_handle_interactive_input_commands_model_and_exit(monkeypatch) -> None:
+    """Interactive handler dispatches slash commands, /model, /retry, and exit."""
     buf = StringIO()
     test_console = Console(file=buf, width=90, force_terminal=False)
     dispatched: list[list[str]] = []
+    state = InteractiveState(model="llama3.2")
 
-    assert handle_interactive_input("/help", test_console, dispatched.append) is True
+    assert handle_interactive_input("/help", test_console, dispatched.append, state=state) is True
     assert "/analyse" in buf.getvalue()
+    assert "/model" in buf.getvalue()
+    assert "/retry" in buf.getvalue()
 
-    assert handle_interactive_input("/config", test_console, dispatched.append) is True
-    assert (
-        handle_interactive_input("issues --level beginner", test_console, dispatched.append) is True
+    monkeypatch.setattr(
+        "openbag.cli.interactive.OllamaClient.list_models",
+        lambda self: ["llama3.2:latest"],
     )
-    assert dispatched == [["config"], ["issues", "--level", "beginner"]]
+    assert (
+        handle_interactive_input(
+            "/model qwen2.5-coder", test_console, dispatched.append, state=state
+        )
+        is True
+    )
+    assert state.model == "qwen2.5-coder"
+    assert "ollama pull qwen2.5-coder" in buf.getvalue()
 
-    assert handle_interactive_input("/exit", test_console, dispatched.append) is False
-    assert handle_interactive_input("quit", test_console, dispatched.append) is False
+    assert (
+        handle_interactive_input(
+            '/ask "How does this work?"', test_console, dispatched.append, state=state
+        )
+        is True
+    )
+    assert dispatched[-1] == ["ask", "How does this work?", "--model", "qwen2.5-coder"]
+
+    assert (
+        handle_interactive_input(
+            "issues --level beginner", test_console, dispatched.append, state=state
+        )
+        is True
+    )
+    assert dispatched[-1] == ["issues", "--level", "beginner", "--model", "qwen2.5-coder"]
+
+    assert handle_interactive_input("/exit", test_console, dispatched.append, state=state) is False
+    assert handle_interactive_input("quit", test_console, dispatched.append, state=state) is False
+
+
+def test_interactive_offline_retry_and_question_fallback(monkeypatch) -> None:
+    """Offline /retry and repository questions show helpful guidance without crashing."""
+    buf = StringIO()
+    test_console = Console(file=buf, width=90, force_terminal=False)
+    state = InteractiveState(model="llama3.2")
+
+    def offline_list_models(self):
+        raise LLMError("Cannot connect to Ollama at http://localhost:11434.")
+
+    monkeypatch.setattr("openbag.cli.interactive.OllamaClient.list_models", offline_list_models)
+    assert handle_interactive_input("/retry", test_console, lambda _: None, state=state) is True
+    assert "Ollama Offline" in buf.getvalue()
+
+    monkeypatch.setattr(
+        "openbag.cli.interactive.RAGPipeline.retrieve_context",
+        lambda self, repo_name, query, top_k=5: [
+            StoredMatch(
+                chunk_id="app.py:1-5:0",
+                content="def main(): pass",
+                file_path="app.py",
+                language="python",
+                start_line=1,
+                end_line=5,
+            )
+        ],
+    )
+
+    def offline_ask(self, repo_name, question, top_k=None):
+        raise LLMError("Cannot connect to Ollama")
+
+    monkeypatch.setattr("openbag.cli.interactive.RepositoryAnalyzer.ask_repository", offline_ask)
+    assert (
+        handle_interactive_input("Where is main?", test_console, lambda _: None, state=state)
+        is True
+    )
+    assert "Ollama Unavailable" in buf.getvalue()
+    assert "app.py:1-5" in buf.getvalue()
 
 
 def test_default_openbag_launch_enters_interactive_welcome(monkeypatch) -> None:

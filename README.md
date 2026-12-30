@@ -10,7 +10,31 @@ OpenBag combines local-first Retrieval-Augmented Generation (RAG), Tree-sitter s
 
 - Python 3.10+
 - Git
-- [Ollama](https://ollama.com/) (for local LLM synthesis, e.g. `ollama pull llama3.2`)
+- [Ollama](https://ollama.com/) (for local LLM synthesis)
+
+### Setting Up Ollama
+
+1. **Install Ollama** (Linux):
+   ```bash
+   curl -fsSL https://ollama.com/install.sh | sh
+   ```
+2. **Start the Ollama server**:
+   ```bash
+   ollama serve
+   ```
+3. **Pull a model manually** (OpenBag never downloads models automatically):
+   ```bash
+   ollama pull llama3.2
+   ```
+4. **Verify the connection**:
+   - Launch `openbag` and check the welcome banner (`● connected`) or run `/retry` inside the interactive shell.
+   - Or run `openbag analyse .` followed by `openbag ask "Explain the project architecture"`.
+
+### Troubleshooting Ollama
+
+- **`Cannot connect to Ollama at http://localhost:11434`**: Ensure `ollama serve` is running, or set `OPENBAG_OLLAMA_BASE_URL` if using a custom host/port.
+- **`Model '<name>' is not installed`**: Run `ollama pull <name>`, or switch models with `--model <name>` / `/model <name>`.
+- **Request timeout**: Large models may take longer on CPU; try a smaller model such as `llama3.2` or `qwen2.5-coder:3b`.
 
 ## Installation
 
