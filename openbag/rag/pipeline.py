@@ -65,6 +65,16 @@ class RAGPipeline:
     ) -> RAGAnswer:
         """Retrieve repository context and synthesize an answer using an LLM."""
         matches = self.retrieve_context(repo_name, question, top_k=top_k)
+        if not matches:
+            return RAGAnswer(
+                question=question,
+                repo_name=repo_name,
+                answer=(
+                    f"No relevant context was found in the indexed repository `{repo_name}`. "
+                    "Try indexing first with `openbag analyse .` or rephrasing your question."
+                ),
+                matches=[],
+            )
         context = self.format_context(matches)
         system_prompt, user_prompt = build_codebase_qa_prompt(question, context, repo_name)
         provider = llm or OllamaClient()

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shlex
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 import click
@@ -42,6 +43,24 @@ _KNOWN_SUBCOMMANDS = frozenset(
         "recommend",
     }
 )
+_MODEL_AWARE_SUBCOMMANDS = frozenset(
+    {
+        "architecture",
+        "ask",
+        "explain-symbol",
+        "issues",
+        "explain-issue",
+        "recommend",
+    }
+)
+
+
+@dataclass
+class InteractiveState:
+    """Mutable session state for the interactive OpenBag shell."""
+
+    model: str
+
 
 _WORDMARK_LINES = (
     (" ██████╗ ██████╗ ███████╗███╗   ██╗", "██████╗  █████╗  ██████╗ "),
@@ -92,16 +111,18 @@ def render_welcome(
     console: Console,
     cwd: Path | None = None,
     ollama_available: bool | None = None,
+    model: str | None = None,
 ) -> None:
     """Render the compact, responsive Claude Code-inspired welcome interface."""
     settings = get_settings()
+    active_model = model or settings.ollama_model
     if ollama_available is None:
         ollama_available, model_name = _check_ollama_status(
             settings.ollama_base_url,
-            settings.ollama_model,
+            active_model,
         )
     else:
-        model_name = settings.ollama_model
+        model_name = active_model
 
     width = max(50, min(console.width, 96))
     cwd_display = _format_cwd(cwd)
@@ -149,7 +170,7 @@ def render_welcome(
     if not ollama_available:
         console.print(
             f"  [{_TEXT_MUTED}]Tip: Ollama is offline — start with "
-            f"[bold]ollama serve[/bold] for AI answers.[/{_TEXT_MUTED}]"
+            f"[bold]ollama serve[/bold] and run [bold]/retry[/bold].[/{_TEXT_MUTED}]"
         )
     console.print(Rule(style=_BORDER_MUTED), width=width)
     console.print(
@@ -178,13 +199,83 @@ def _render_interactive_help(console: Console) -> None:
     table.add_row("/issues [--level ...]", "List and classify open GitHub issues")
     table.add_row("/explain-issue <num>", "Explain a specific GitHub issue")
     table.add_row("/recommend", "Get personalised issue recommendations")
+    table.add_row("/model [name]", "Show or switch the active Ollama model")
+    table.add_row("/retry", "Retry connection to the Ollama server")
     table.add_row("/config", "Show active OpenBag configuration")
     table.add_row("/clear", "Clear and redraw the welcome header")
     table.add_row("/exit", "Exit OpenBag")
     console.print(table)
 
 
-def _handle_question(console: Console, question: str) -> None:
+def _handle_retry(console: Console, state: InteractiveState) -> None:
+    """Retry connecting to Ollama and report available models."""
+    client = OllamaClient(model=state.model, timeout=1.0)
+    try:
+        installed = client.list_models()
+    except LLMError as exc:
+        console.print(
+            Panel(
+                f"{exc}\n\nStart Ollama with [bold]ollama serve[/bold] and "
+                "run [bold]/retry[/bold].",
+                title="Ollama Offline",
+                border_style="yellow",
+                style=_BG_SURFACE,
+            )
+        )
+        return
+
+    models_text = ", ".join(installed) if installed else "none installed yet"
+    model_note = (
+        "[#4ade80]installed[/#4ade80]"
+        if client.is_model_available(state.model, installed_models=installed)
+        else f"[#fbbf24]not installed (run: ollama pull {state.model})[/#fbbf24]"
+    )
+    console.print(
+        Panel(
+            f"[#4ade80]● Connected[/#4ade80] to Ollama at [bold]{client.base_url}[/bold]\n"
+            f"Active model: [bold]{state.model}[/bold] ({model_note})\n"
+            f"Available models: {models_text}",
+            title="Ollama Status",
+            border_style=_ACCENT,
+            style=_BG_SURFACE,
+        )
+    )
+
+
+def _handle_model_command(console: Console, state: InteractiveState, args: list[str]) -> None:
+    """Display or switch the active Ollama model for the interactive session."""
+    if not args:
+        _handle_retry(console, state)
+        return
+
+    new_model = args[0]
+    state.model = new_model
+    console.print(
+        f"  [{_TEXT_PRIMARY}]Active model set to [bold]{state.model}[/bold].[/{_TEXT_PRIMARY}]"
+    )
+
+    client = OllamaClient(model=state.model, timeout=1.0)
+    try:
+        installed = client.list_models()
+    except LLMError:
+        console.print(
+            f"  [{_TEXT_MUTED}]Ollama is offline; '{state.model}' will be used once connected."
+            f"[/{_TEXT_MUTED}]"
+        )
+        return
+
+    if not client.is_model_available(state.model, installed_models=installed):
+        console.print(
+            Panel(
+                client._missing_model_message(state.model, installed_models=installed),
+                title="Model Not Installed",
+                border_style="yellow",
+                style=_BG_SURFACE,
+            )
+        )
+
+
+def _handle_question(console: Console, question: str, model: str | None = None) -> None:
     """Answer a repository question from the interactive prompt without auto-downloading."""
     cwd = Path.cwd()
     try:
@@ -215,7 +306,7 @@ def _handle_question(console: Console, question: str) -> None:
         )
         return
 
-    llm = OllamaClient()
+    llm = OllamaClient(model=model)
     analyzer = RepositoryAnalyzer(pipeline=pipeline, llm=llm)
     try:
         answer = analyzer.ask_repository(repo_name, question)
@@ -245,8 +336,10 @@ def handle_interactive_input(
     raw_input: str,
     console: Console,
     app_runner: Callable[[list[str]], None],
+    state: InteractiveState | None = None,
 ) -> bool:
     """Process one line of interactive input. Returns False when the session should exit."""
+    active_state = state or InteractiveState(model=get_settings().ollama_model)
     stripped = raw_input.strip()
     if not stripped:
         return True
@@ -259,7 +352,10 @@ def handle_interactive_input(
         return True
     if lowered in {"/clear", "clear"}:
         console.clear()
-        render_welcome(console)
+        render_welcome(console, model=active_state.model)
+        return True
+    if lowered in {"/retry", "/connect"}:
+        _handle_retry(console, active_state)
         return True
 
     # Support slash-prefixed commands or direct subcommand names
@@ -270,7 +366,13 @@ def handle_interactive_input(
         console.print(f"[red]Invalid command syntax:[/red] {exc}")
         return True
 
+    if tokens and stripped.startswith("/") and tokens[0] == "model":
+        _handle_model_command(console, active_state, tokens[1:])
+        return True
+
     if tokens and (stripped.startswith("/") or tokens[0] in _KNOWN_SUBCOMMANDS):
+        if tokens[0] in _MODEL_AWARE_SUBCOMMANDS and "--model" not in tokens and "-m" not in tokens:
+            tokens = [*tokens, "--model", active_state.model]
         try:
             app_runner(tokens)
         except (typer.Exit, SystemExit):
@@ -279,7 +381,7 @@ def handle_interactive_input(
             console.print(f"[red]{exc.format_message()}[/red]")
         return True
 
-    _handle_question(console, stripped)
+    _handle_question(console, stripped, model=active_state.model)
     return True
 
 
@@ -288,7 +390,8 @@ def run_interactive_shell(
     app: typer.Typer,
 ) -> None:
     """Launch the interactive OpenBag welcome screen and prompt loop."""
-    render_welcome(console)
+    state = InteractiveState(model=get_settings().ollama_model)
+    render_welcome(console, model=state.model)
 
     def _invoke_cli(args: list[str]) -> None:
         app(args, prog_name="openbag", standalone_mode=False)
@@ -300,7 +403,7 @@ def run_interactive_shell(
             console.print(f"\n[{_TEXT_MUTED}]Goodbye.[/{_TEXT_MUTED}]")
             break
 
-        should_continue = handle_interactive_input(raw, console, _invoke_cli)
+        should_continue = handle_interactive_input(raw, console, _invoke_cli, state=state)
         if not should_continue:
             console.print(f"[{_TEXT_MUTED}]Goodbye.[/{_TEXT_MUTED}]")
             break

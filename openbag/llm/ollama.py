@@ -53,6 +53,75 @@ class OllamaClient:
             if should_close:
                 client.close()
 
+    def list_models(self) -> list[str]:
+        """Return the list of installed model names from Ollama `/api/tags`."""
+        client, should_close = self._get_client()
+        try:
+            response = client.get(f"{self.base_url}/api/tags")
+            response.raise_for_status()
+            data = response.json()
+        except httpx.ConnectError as exc:
+            raise LLMError(
+                f"Cannot connect to Ollama at {self.base_url}. Is `ollama serve` running?"
+            ) from exc
+        except httpx.TimeoutException as exc:
+            raise LLMError(
+                f"Timed out connecting to Ollama at {self.base_url} after {self.timeout:.0f}s."
+            ) from exc
+        except httpx.HTTPStatusError as exc:
+            raise LLMError(
+                f"Ollama HTTP {exc.response.status_code} error: {exc.response.text}"
+            ) from exc
+        except ValueError as exc:
+            raise LLMError("Received invalid JSON response from Ollama `/api/tags`.") from exc
+        finally:
+            if should_close:
+                client.close()
+
+        raw_models = data.get("models")
+        if not isinstance(raw_models, list):
+            raise LLMError("Unexpected response format from Ollama `/api/tags`.")
+
+        return [
+            str(item["name"])
+            for item in raw_models
+            if isinstance(item, dict) and isinstance(item.get("name"), str)
+        ]
+
+    def is_model_available(
+        self,
+        model: str | None = None,
+        installed_models: list[str] | None = None,
+    ) -> bool:
+        """Check whether the target model is installed in Ollama."""
+        target = model or self.model
+        models = installed_models if installed_models is not None else self.list_models()
+        for installed in models:
+            if installed == target:
+                return True
+            if ":" not in target and installed == f"{target}:latest":
+                return True
+        return False
+
+    def _missing_model_message(
+        self,
+        target: str,
+        installed_models: list[str] | None = None,
+    ) -> str:
+        msg = f"Model '{target}' is not installed.\nRun: ollama pull {target}"
+        if installed_models:
+            msg += f"\nAvailable models: {', '.join(installed_models)}"
+        elif installed_models is not None:
+            msg += "\nAvailable models: none installed yet"
+        return msg
+
+    def ensure_model_available(self, model: str | None = None) -> None:
+        """Verify that the target model is installed, or raise a helpful LLMError."""
+        target = model or self.model
+        installed = self.list_models()
+        if not self.is_model_available(target, installed_models=installed):
+            raise LLMError(self._missing_model_message(target, installed_models=installed))
+
     def generate(self, prompt: str, system_prompt: str | None = None) -> str:
         """Send a chat completion request to Ollama and return the generated text."""
         messages: list[dict[str, str]] = []
@@ -81,8 +150,13 @@ class OllamaClient:
             ) from exc
         except httpx.HTTPStatusError as exc:
             if exc.response.status_code == 404:
+                installed: list[str] | None = None
+                try:
+                    installed = self.list_models()
+                except LLMError:
+                    installed = None
                 raise LLMError(
-                    f"Model '{self.model}' not found in Ollama. Run `ollama pull {self.model}`."
+                    self._missing_model_message(self.model, installed_models=installed)
                 ) from exc
             raise LLMError(
                 f"Ollama HTTP {exc.response.status_code} error: {exc.response.text}"
@@ -93,6 +167,8 @@ class OllamaClient:
             if should_close:
                 client.close()
 
+        if not isinstance(data, dict):
+            raise LLMError("Received invalid response structure from Ollama.")
         content = data.get("message", {}).get("content")
         if not isinstance(content, str) or not content.strip():
             raise LLMError("Ollama returned an empty response.")

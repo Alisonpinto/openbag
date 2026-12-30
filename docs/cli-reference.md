@@ -29,3 +29,20 @@ All environment variables use the `OPENBAG_` prefix and can be placed in `.env`:
 - `OPENBAG_DEV_LANGUAGES`: JSON list of languages (e.g. `["python"]`).
 - `OPENBAG_DEV_EXPERIENCE`: `beginner`, `intermediate`, or `advanced`.
 - `OPENBAG_DEV_KNOWLEDGE`: JSON list of knowledge areas (e.g. `["git", "linux"]`).
+
+## Interactive Shell Commands
+
+Running `openbag` with no arguments launches the interactive welcome interface:
+
+- `<question>`: Ask a natural-language question about the current indexed repository.
+- `/model [name]`: Show installed Ollama models or switch the active model for the session.
+- `/retry`: Retry the connection to the Ollama server and refresh model availability.
+- `/analyse [target]`: Analyse and index a repository.
+- `/architecture [target]`, `/issues`, `/explain-issue <n>`, `/recommend`, `/config`, `/clear`, `/help`, `/exit`.
+
+## Ollama Setup & Troubleshooting
+
+1. Install Ollama from [ollama.com](https://ollama.com/) and start it with `ollama serve`.
+2. Pull your desired model manually (for example: `ollama pull llama3.2`).
+3. Configure a custom host or default model via `OPENBAG_OLLAMA_BASE_URL` and `OPENBAG_OLLAMA_MODEL` in `.env`, or override per command with `--model <name>` / `/model <name>`.
+4. If you see **Cannot connect to Ollama**, verify `ollama serve` is running and run `/retry`. If you see **Model not installed**, run `ollama pull <model>`.
