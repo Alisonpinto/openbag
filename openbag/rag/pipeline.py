@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from openbag.llm import LLMProvider, OllamaClient, build_codebase_qa_prompt
+from openbag.rag.citations import Citation, validate_answer_citations
 from openbag.rag.conversation import ConversationManager
 from openbag.rag.retriever import RepositoryRetriever
 from openbag.repository.chunker import CodeChunk
@@ -22,12 +23,14 @@ class IndexResult(BaseModel):
 
 
 class RAGAnswer(BaseModel):
-    """Generated answer paired with the retrieved source chunks."""
+    """Generated answer paired with retrieved source chunks and validated citations."""
 
     question: str
     repo_name: str
     answer: str
     matches: list[StoredMatch]
+    verified_citations: list[Citation] = Field(default_factory=list)
+    unsupported_citations: list[Citation] = Field(default_factory=list)
 
 
 class RAGPipeline:
@@ -90,6 +93,19 @@ class RAGPipeline:
                 pass
         return provider.generate(user_prompt, system_prompt=system_prompt)
 
+    def _insufficient_context_message(self, repo_name: str) -> str:
+        """Distinguish an unindexed repo from an indexed repo with no relevant match."""
+        if self.retriever.index_size(repo_name) == 0:
+            return (
+                f"Repository `{repo_name}` has not been indexed yet. "
+                "Run `openbag analyse .` first to index it."
+            )
+        return (
+            "I couldn't find enough information in the indexed repository to answer that "
+            "confidently. Try asking a more specific question (for example, naming a module, "
+            "file, or symbol) or re-index the repository with `openbag analyse .`."
+        )
+
     def answer_question(
         self,
         repo_name: str,
@@ -98,32 +114,32 @@ class RAGPipeline:
         top_k: int | None = None,
         conversation: ConversationManager | None = None,
     ) -> RAGAnswer:
-        """Retrieve repository context and synthesize an answer using an LLM."""
+        """Retrieve repository context and synthesize a grounded, citation-validated answer."""
         retrieval_query = self._build_retrieval_query(question, conversation)
         matches = self.retrieve_context(repo_name, retrieval_query, top_k=top_k)
         if not matches:
             return RAGAnswer(
                 question=question,
                 repo_name=repo_name,
-                answer=(
-                    f"No relevant context was found in the indexed repository `{repo_name}`. "
-                    "Try indexing first with `openbag analyse .` or rephrasing your question."
-                ),
+                answer=self._insufficient_context_message(repo_name),
                 matches=[],
             )
         history = conversation.get_history() if conversation is not None else []
         context = self.format_context(matches)
         system_prompt, user_prompt = build_codebase_qa_prompt(question, context, repo_name)
         provider = llm or OllamaClient()
-        answer = self._call_generate(provider, user_prompt, system_prompt, history)
+        raw_answer = self._call_generate(provider, user_prompt, system_prompt, history)
+        validated_answer, verified, unsupported = validate_answer_citations(raw_answer, matches)
         if conversation is not None:
             conversation.add_user_message(question)
-            conversation.add_assistant_message(answer)
+            conversation.add_assistant_message(validated_answer)
         return RAGAnswer(
             question=question,
             repo_name=repo_name,
-            answer=answer,
+            answer=validated_answer,
             matches=matches,
+            verified_citations=verified,
+            unsupported_citations=unsupported,
         )
 
     def stream_answer_question(
@@ -138,11 +154,7 @@ class RAGPipeline:
         retrieval_query = self._build_retrieval_query(question, conversation)
         matches = self.retrieve_context(repo_name, retrieval_query, top_k=top_k)
         if not matches:
-            empty_msg = (
-                f"No relevant context was found in the indexed repository `{repo_name}`. "
-                "Try indexing first with `openbag analyse .` or rephrasing your question."
-            )
-            return [], iter([empty_msg])
+            return [], iter([self._insufficient_context_message(repo_name)])
 
         history = conversation.get_history() if conversation is not None else []
         if conversation is not None:
@@ -186,13 +198,20 @@ class RAGPipeline:
 
     @staticmethod
     def format_context(matches: list[StoredMatch]) -> str:
-        """Format retrieved chunks into a prompt-ready context block."""
+        """Format retrieved chunks with explicit file, line, and symbol metadata."""
         if not matches:
             return ""
         sections: list[str] = []
-        for match in matches:
-            header = f"File: {match.file_path} (lines {match.start_line}-{match.end_line})"
+        for idx, match in enumerate(matches, start=1):
+            lines = [
+                f"[Context {idx}]",
+                f"File: {match.file_path}",
+                f"Lines: {match.start_line}-{match.end_line}",
+                f"Language: {match.language}",
+            ]
             if match.symbol_name:
-                header += f" [{match.symbol_kind or 'symbol'}: {match.symbol_name}]"
+                kind = match.symbol_kind or "symbol"
+                lines.append(f"Symbol: {match.symbol_name} ({kind})")
+            header = "\n".join(lines)
             sections.append(f"{header}\n```{match.language}\n{match.content}\n```")
         return "\n\n".join(sections)

@@ -100,5 +100,6 @@ def test_rag_pipeline_index_and_format_context() -> None:
     matches = pipeline.retrieve_context("demo/repo", "Where is the typer cli?", top_k=1)
     assert len(matches) == 1
     formatted = pipeline.format_context(matches)
-    assert "File: cli.py (lines 1-5)" in formatted
+    assert "File: cli.py" in formatted
+    assert "Lines: 1-5" in formatted
     assert "typer.Typer()" in formatted
