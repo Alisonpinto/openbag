@@ -39,6 +39,7 @@ OpenBag combines local-first Retrieval-Augmented Generation (RAG), Tree-sitter s
 - **Conversation History & Privacy**: The interactive shell retains recent Q&A turns in memory (`OPENBAG_MAX_HISTORY_PAIRS=6`, `OPENBAG_MAX_HISTORY_CHARS=6000`) so follow-up questions like *"Where is it defined?"* reuse prior context while still retrieving fresh repository chunks. History is never written to disk or sent outside your local Ollama server, and `/clear` resets conversation history without touching the ChromaDB index or settings.
 - **Grounded Answers & Citations**: OpenBag reranks retrieved chunks by semantic similarity, exact symbol/filename matches, and file diversity, formats explicit `path:start-end` citations from retrieved metadata, and flags any unverified citations (`[unverified]`). If the indexed repository lacks sufficient evidence for a question, OpenBag reports that clearly instead of guessing.
 - **Technology & Dependency Detection**: `openbag technologies [target]` inspects Python (`requirements*.txt`, `pyproject.toml`, `Pipfile`, `setup.cfg`, static `setup.py` AST), Node.js (`package.json`, `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`), and Java (`pom.xml`, `build.gradle`, `build.gradle.kts`) files without executing repository code. Malformed or unsupported manifests (e.g. `Cargo.toml`, `go.mod`) are reported gracefully without interrupting detection.
+- **Repository Architecture Maps**: `openbag architecture [target]` builds a static directory tree, detects entry points and important modules, maps internal Python and JS/TS import relationships, integrates Issue #5 technology detection, and exports terminal, Markdown, or Mermaid (`--format mermaid --output architecture.mmd`) reports without requiring Ollama or executing repository code.
 
 ## Installation
 
@@ -79,8 +80,11 @@ openbag config
 openbag analyse .
 openbag analyse https://github.com/owner/repository
 
-# Explain project architecture
+# Generate repository architecture map, entry points, and Mermaid diagram
 openbag architecture .
+openbag architecture . --depth 3
+openbag architecture . --format markdown --output architecture-report.md
+openbag architecture . --format mermaid --output architecture.mmd
 
 # Detect languages, frameworks, dependencies, package managers, and build tools
 openbag technologies .
