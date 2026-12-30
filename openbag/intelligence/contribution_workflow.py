@@ -17,7 +17,7 @@ from openbag.intelligence.issue_classifier import IssueClassifier
 from openbag.intelligence.issue_guidance import IssueGuidance, IssueGuidanceGenerator
 from openbag.llm import LLMProvider, OllamaClient
 from openbag.rag import RAGPipeline
-from openbag.recommendations import RecommendationEngine
+from openbag.recommendations import RecommendationEngine, RecommendationExplanation
 from openbag.repository import LoadedFile, load_local_repository_files
 
 
@@ -52,10 +52,12 @@ class ContributionOpportunity(BaseModel):
     difficulty: DifficultyLevel
     match_score: float
     matched_skills: list[str] = Field(default_factory=list)
+    missing_skills: list[str] = Field(default_factory=list)
     required_skills: list[str] = Field(default_factory=list)
     relevant_files: list[str] = Field(default_factory=list)
     why_suitable: str
     suggested_starting_point: str
+    explanation: RecommendationExplanation | None = None
     labels: list[str] = Field(default_factory=list)
 
 
@@ -265,13 +267,17 @@ class ContributionWorkflow:
             else:
                 analyses = [classifier._heuristic_classify(issue, []) for issue in filtered_issues]
 
-            recs = engine.recommend(
+            rec_result = engine.recommend_with_summary(
                 analyses,
                 profile=profile,
                 level=level,
                 limit=max(limit * 2, 10),
+                repo_language=cand.language,
             )
-            for rec in recs:
+            if not rec_result.recommendations and rec_result.summary_message:
+                warnings.append(f"{cand.slug}: {rec_result.summary_message}")
+
+            for rec in rec_result.recommendations:
                 analysis_match = next(
                     (a for a in analyses if a.issue_number == rec.issue_number),
                     None,
@@ -285,10 +291,12 @@ class ContributionWorkflow:
                         difficulty=rec.difficulty,
                         match_score=rec.match_score,
                         matched_skills=rec.matched_skills,
+                        missing_skills=rec.missing_skills,
                         required_skills=rec.required_skills,
                         relevant_files=rec.relevant_files,
                         why_suitable=rec.why_suitable,
                         suggested_starting_point=rec.suggested_starting_point,
+                        explanation=rec.explanation,
                         labels=analysis_match.labels if analysis_match else [],
                     )
                 )
