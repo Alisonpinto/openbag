@@ -54,6 +54,12 @@ include = ["openbag*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+markers = [
+    "integration: end-to-end multi-component integration tests",
+    "live: tests requiring live external services (Ollama or GitHub)",
+    "ollama: tests targeting a live local Ollama server",
+    "github: tests targeting the live GitHub API",
+]
 
 [tool.ruff]
 line-length = 100
