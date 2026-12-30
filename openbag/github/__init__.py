@@ -10,6 +10,7 @@ from openbag.github.repositories import (
     list_github_repository_files,
     list_local_git_files,
     load_local_git_repository,
+    search_github_repositories,
 )
 
 __all__ = [
@@ -27,4 +28,5 @@ __all__ = [
     "list_local_git_files",
     "load_local_git_repository",
     "parse_github_repo_url",
+    "search_github_repositories",
 ]

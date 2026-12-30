@@ -9,6 +9,14 @@ from openbag.intelligence.architecture_mapper import (
     format_markdown_report,
     generate_directory_tree,
 )
+from openbag.intelligence.contribution_workflow import (
+    ContributionOpportunity,
+    ContributionWorkflow,
+    ContributionWorkflowResult,
+    DeveloperProfileSummary,
+    RepositoryCandidate,
+    WorkflowStep,
+)
 from openbag.intelligence.issue_classifier import IssueAnalysis, IssueClassifier
 from openbag.intelligence.issue_guidance import (
     ImplementationStep,
@@ -47,7 +55,11 @@ __all__ = [
     "ArchitectureMapper",
     "ArchitectureReport",
     "ArchitectureSummary",
+    "ContributionOpportunity",
+    "ContributionWorkflow",
+    "ContributionWorkflowResult",
     "Dependency",
+    "DeveloperProfileSummary",
     "EntryPoint",
     "FileReference",
     "ImplementationStep",
@@ -66,6 +78,7 @@ __all__ = [
     "RelevantSymbol",
     "RepositoryAnalyzer",
     "RepositoryAnswer",
+    "RepositoryCandidate",
     "RequiredSkill",
     "RunInstruction",
     "Technology",
@@ -73,6 +86,7 @@ __all__ = [
     "TechnologySummary",
     "TestSuggestion",
     "TestingInstruction",
+    "WorkflowStep",
     "format_issue_guidance_markdown",
     "format_markdown_report",
     "format_onboarding_markdown",
