@@ -9,7 +9,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 
 from openbag.llm import LLMError, LLMProvider, OllamaClient
-from openbag.rag import ConversationManager, RAGPipeline
+from openbag.rag import ConversationManager, RAGPipeline, build_verified_citations
 from openbag.repository import CodeChunk, LoadedFile
 from openbag.vectorstore import StoredMatch
 
@@ -62,24 +62,17 @@ class RepositoryAnalyzer:
 
     @staticmethod
     def extract_references(matches: list[StoredMatch]) -> list[FileReference]:
-        """Convert retrieved vector matches into deduplicated file references."""
-        seen: set[tuple[str, int, int, str | None]] = set()
-        refs: list[FileReference] = []
-        for match in matches:
-            key = (match.file_path, match.start_line, match.end_line, match.symbol_name)
-            if key in seen:
-                continue
-            seen.add(key)
-            refs.append(
-                FileReference(
-                    file_path=match.file_path,
-                    start_line=match.start_line,
-                    end_line=match.end_line,
-                    symbol_name=match.symbol_name,
-                    symbol_kind=match.symbol_kind,
-                )
+        """Convert retrieved vector matches into deduplicated, verified file references."""
+        return [
+            FileReference(
+                file_path=cit.file_path,
+                start_line=cit.start_line,
+                end_line=cit.end_line or cit.start_line,
+                symbol_name=cit.symbol_name,
+                symbol_kind=cit.symbol_kind,
             )
-        return refs
+            for cit in build_verified_citations(matches)
+        ]
 
     def ask_repository(
         self,

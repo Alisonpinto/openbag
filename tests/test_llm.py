@@ -32,7 +32,7 @@ def test_build_codebase_qa_prompt() -> None:
         repo_name="octocat/Hello-World",
     )
 
-    assert "cite relevant file paths" in system_prompt
+    assert "cite exact file paths" in system_prompt
     assert "octocat/Hello-World" in user_prompt
     assert "auth.py" in user_prompt
     assert "How does auth work?" in user_prompt
@@ -168,7 +168,7 @@ def test_rag_pipeline_answer_question_and_empty_retrieval() -> None:
     fake_llm = FakeLLM()
     empty_result = pipeline.answer_question("empty/repo", "How does auth work?", llm=fake_llm)
     assert empty_result.matches == []
-    assert "No relevant context" in empty_result.answer
+    assert "not been indexed yet" in empty_result.answer
     assert fake_llm.calls == 0
 
     pipeline.index_repository(
