@@ -9,6 +9,7 @@
 | `openbag analyse <target>` | Inspect a local Git repo or GitHub URL, parse files, chunk code, and index into ChromaDB (`--no-index` to skip indexing). |
 | `openbag architecture [target]` | Generate directory tree, entry points, important modules, internal relationships, and Mermaid/Markdown architecture maps (`--depth`, `--format`, `--output`, `--max-nodes`, `--index/--no-index`). |
 | `openbag technologies [target]` | Detect languages, frameworks, dependencies, package managers, and build tools without executing repository code. |
+| `openbag onboard [target]` | Generate a contributor onboarding guide with key files, setup/test commands, and reading order (`--format`, `--output`, `--model`, `--ai/--no-ai`). |
 | `openbag ask <question>` | Answer natural-language questions using RAG retrieval and Ollama (`--repo`, `--top-k`, `--model`, `--stream/--no-stream`). |
 | `openbag explain-symbol <name>` | Explain a specific function or class (`--repo`, `--top-k`, `--model`). |
 | `openbag issues` | Fetch and classify open GitHub issues (`--repo`, `--limit`, `--level`, `--model`). |
@@ -42,7 +43,7 @@ Running `openbag` with no arguments launches the interactive welcome interface:
 - `/retry`: Retry the connection to the Ollama server and refresh model availability.
 - `/clear`: Reset in-memory conversation history and redraw the welcome header (keeps the ChromaDB index and settings intact).
 - `/analyse [target]`: Analyse and index a repository.
-- `/architecture [target]`, `/technologies [target]`, `/issues`, `/explain-issue <n>`, `/recommend`, `/config`, `/clear`, `/help`, `/exit`.
+- `/architecture [target]`, `/technologies [target]`, `/onboard [target]`, `/issues`, `/explain-issue <n>`, `/recommend`, `/config`, `/clear`, `/help`, `/exit`.
 
 ## Ollama Setup & Troubleshooting
 
@@ -55,3 +56,4 @@ Running `openbag` with no arguments launches the interactive welcome interface:
 7. **Grounded Answers & Citations**: OpenBag derives `path:start-end` file references directly from retrieved ChromaDB chunk metadata and validates citations in generated answers (flagging unverified references rather than guessing). When no sufficiently relevant context is retrieved, OpenBag reports insufficient evidence instead of calling the LLM; answers may still note uncertainty if retrieved snippets are partial.
 8. **Technology Detection**: Supports Python (`requirements*.txt`, `pyproject.toml`, `Pipfile`, `setup.cfg`, static `setup.py`), Node.js (`package.json` + npm/Yarn/pnpm lockfiles), and Java (`pom.xml`, `build.gradle*`). Never executes repository code or installs dependencies; malformed or unsupported manifests produce warnings without blocking the rest of the summary.
 9. **Architecture Mapping**: `openbag architecture` runs static analysis by default (Ollama is optional via `--index`) and supports `--depth`, `--format terminal|markdown|mermaid`, `--output`, and `--max-nodes`. Internal import relationship extraction supports Python (including relative imports, excluding stdlib/external packages) and relative JS/TS imports; unsupported languages are noted in the Limitations section.
+10. **Contributor Onboarding**: `openbag onboard` reuses architecture and technology detection to recommend only files that actually exist in the repository, distinguishing `documented` commands (from README/CONTRIBUTING/`package.json`/`Makefile`) from `suggested` commands (inferred from manifests). Ollama is optional (`--ai`), and missing README, CONTRIBUTING, or test suites are reported under Limitations.

@@ -10,6 +10,15 @@ from openbag.intelligence.architecture_mapper import (
     generate_directory_tree,
 )
 from openbag.intelligence.issue_classifier import IssueAnalysis, IssueClassifier
+from openbag.intelligence.onboarding import (
+    ImportantFile,
+    OnboardingGenerator,
+    OnboardingGuide,
+    ReadingRecommendation,
+    RunInstruction,
+    TestingInstruction,
+    format_onboarding_markdown,
+)
 from openbag.intelligence.repository_analyzer import (
     ArchitectureSummary,
     FileReference,
@@ -30,15 +39,22 @@ __all__ = [
     "Dependency",
     "EntryPoint",
     "FileReference",
+    "ImportantFile",
     "ImportantModule",
     "IssueAnalysis",
     "IssueClassifier",
     "ModuleEdge",
+    "OnboardingGenerator",
+    "OnboardingGuide",
+    "ReadingRecommendation",
     "RepositoryAnalyzer",
     "RepositoryAnswer",
+    "RunInstruction",
     "Technology",
     "TechnologyDetector",
     "TechnologySummary",
+    "TestingInstruction",
     "format_markdown_report",
+    "format_onboarding_markdown",
     "generate_directory_tree",
 ]

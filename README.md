@@ -40,6 +40,7 @@ OpenBag combines local-first Retrieval-Augmented Generation (RAG), Tree-sitter s
 - **Grounded Answers & Citations**: OpenBag reranks retrieved chunks by semantic similarity, exact symbol/filename matches, and file diversity, formats explicit `path:start-end` citations from retrieved metadata, and flags any unverified citations (`[unverified]`). If the indexed repository lacks sufficient evidence for a question, OpenBag reports that clearly instead of guessing.
 - **Technology & Dependency Detection**: `openbag technologies [target]` inspects Python (`requirements*.txt`, `pyproject.toml`, `Pipfile`, `setup.cfg`, static `setup.py` AST), Node.js (`package.json`, `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`), and Java (`pom.xml`, `build.gradle`, `build.gradle.kts`) files without executing repository code. Malformed or unsupported manifests (e.g. `Cargo.toml`, `go.mod`) are reported gracefully without interrupting detection.
 - **Repository Architecture Maps**: `openbag architecture [target]` builds a static directory tree, detects entry points and important modules, maps internal Python and JS/TS import relationships, integrates Issue #5 technology detection, and exports terminal, Markdown, or Mermaid (`--format mermaid --output architecture.mmd`) reports without requiring Ollama or executing repository code.
+- **Contributor Onboarding**: `openbag onboard [target]` generates a newcomer guide covering project overview, structure, key files, documented vs. suggested setup/run/test commands, prioritized reading order, and starter contribution steps (`--format terminal|markdown`, `--output ONBOARDING.md`, optional `--ai` with Ollama).
 
 ## Installation
 
@@ -85,6 +86,11 @@ openbag architecture .
 openbag architecture . --depth 3
 openbag architecture . --format markdown --output architecture-report.md
 openbag architecture . --format mermaid --output architecture.mmd
+
+# Generate a contributor onboarding guide
+openbag onboard .
+openbag onboard . --format markdown --output ONBOARDING.md
+openbag onboard https://github.com/owner/repository
 
 # Detect languages, frameworks, dependencies, package managers, and build tools
 openbag technologies .
