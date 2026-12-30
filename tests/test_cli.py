@@ -190,21 +190,29 @@ def test_ask_command_with_mocked_rag_and_llm(monkeypatch) -> None:
         "openbag.cli.commands.RAGPipeline.retrieve_context",
         lambda self, repo_name, query, top_k=5: [sample_match],
     )
+    refs = [
+        FileReference(
+            file_path="app.py",
+            start_line=1,
+            end_line=5,
+            symbol_name="main",
+            symbol_kind="function",
+        )
+    ]
+    monkeypatch.setattr(
+        "openbag.cli.commands.RepositoryAnalyzer.stream_ask_repository",
+        lambda self, repo_name, query, top_k=5: (
+            refs,
+            iter(["The entrypoint is ", "`main()` in `app.py:1-5`."]),
+        ),
+    )
     monkeypatch.setattr(
         "openbag.cli.commands.RepositoryAnalyzer.ask_repository",
         lambda self, repo_name, query, top_k=5: RepositoryAnswer(
             question=query,
             repo_name=repo_name,
             answer="The entrypoint is `main()` in `app.py:1-5`.",
-            references=[
-                FileReference(
-                    file_path="app.py",
-                    start_line=1,
-                    end_line=5,
-                    symbol_name="main",
-                    symbol_kind="function",
-                )
-            ],
+            references=refs,
         ),
     )
 
@@ -217,10 +225,30 @@ def test_ask_command_with_mocked_rag_and_llm(monkeypatch) -> None:
     assert "File References" in result.stdout
     assert "app.py:1-5" in result.stdout
 
-    def raise_llm_error(*args, **kwargs):
-        raise LLMError("Cannot connect to Ollama")
+    no_stream_result = runner.invoke(
+        app,
+        [
+            "ask",
+            "Where is main?",
+            "--repo",
+            "https://github.com/octocat/Hello-World",
+            "--no-stream",
+        ],
+    )
+    assert no_stream_result.exit_code == 0
+    assert "OpenBag Answer" in no_stream_result.stdout
 
-    monkeypatch.setattr("openbag.cli.commands.RepositoryAnalyzer.ask_repository", raise_llm_error)
+    def failing_stream(*args, **kwargs):
+        def _err_gen():
+            raise LLMError("Cannot connect to Ollama")
+            yield ""
+
+        return refs, _err_gen()
+
+    monkeypatch.setattr(
+        "openbag.cli.commands.RepositoryAnalyzer.stream_ask_repository",
+        failing_stream,
+    )
     fallback_result = runner.invoke(
         app,
         ["ask", "Where is main?", "--repo", "https://github.com/octocat/Hello-World"],

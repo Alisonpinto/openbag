@@ -13,6 +13,7 @@ from rich.panel import Panel
 from rich.table import Table
 
 from openbag import __version__
+from openbag.cli.streaming import render_streaming_answer
 from openbag.config import DeveloperProfile, DifficultyLevel, get_settings
 from openbag.github import (
     GitHubServiceError,
@@ -245,6 +246,13 @@ def ask_command(
         str | None,
         typer.Option("--model", "-m", help="Override the configured Ollama model name."),
     ] = None,
+    stream: Annotated[
+        bool,
+        typer.Option(
+            "--stream/--no-stream",
+            help="Stream response tokens progressively as Ollama generates them.",
+        ),
+    ] = True,
 ) -> None:
     """Ask a natural-language question about the analysed repository."""
     try:
@@ -268,22 +276,39 @@ def ask_command(
 
     llm = OllamaClient(model=model)
     analyzer = RepositoryAnalyzer(pipeline=pipeline, llm=llm)
-    try:
-        repo_answer = analyzer.ask_repository(repo_name, question, top_k=top_k)
-        console.print(
-            Panel(
-                Markdown(repo_answer.answer),
-                title=f"OpenBag Answer ({llm.model})",
-                border_style="green",
+    if not stream:
+        try:
+            repo_answer = analyzer.ask_repository(repo_name, question, top_k=top_k)
+            console.print(
+                Panel(
+                    Markdown(repo_answer.answer),
+                    title=f"OpenBag Answer ({llm.model})",
+                    border_style="green",
+                )
             )
-        )
-        _render_references(repo_answer.references, f"File References — {repo_name}")
-    except LLMError as exc:
-        _render_error("LLM Inference Error", str(exc))
+            _render_references(repo_answer.references, f"File References — {repo_name}")
+        except LLMError as exc:
+            _render_error("LLM Inference Error", str(exc))
+            _render_references(
+                RepositoryAnalyzer.extract_references(matches),
+                f"Retrieved Context — {repo_name}",
+            )
+        return
+
+    refs, token_stream = analyzer.stream_ask_repository(repo_name, question, top_k=top_k)
+    result = render_streaming_answer(
+        console=console,
+        token_stream=token_stream,
+        title=f"OpenBag Answer ({llm.model})",
+        border_style="green",
+    )
+    if result.error is not None and not result.text:
         _render_references(
             RepositoryAnalyzer.extract_references(matches),
             f"Retrieved Context — {repo_name}",
         )
+    elif not result.interrupted:
+        _render_references(refs, f"File References — {repo_name}")
 
 
 def architecture_command(

@@ -35,6 +35,7 @@ OpenBag combines local-first Retrieval-Augmented Generation (RAG), Tree-sitter s
 - **`Cannot connect to Ollama at http://localhost:11434`**: Ensure `ollama serve` is running, or set `OPENBAG_OLLAMA_BASE_URL` if using a custom host/port.
 - **`Model '<name>' is not installed`**: Run `ollama pull <name>`, or switch models with `--model <name>` / `/model <name>`.
 - **Request timeout**: Large models may take longer on CPU; try a smaller model such as `llama3.2` or `qwen2.5-coder:3b`.
+- **Streaming & Interruption**: `openbag ask` and the interactive shell stream responses progressively as Ollama generates them (`--no-stream` disables streaming). Press `Ctrl+C` at any time to stop generation cleanly without losing partial output; if Ollama disconnects mid-stream, any text already generated is preserved above the error notice.
 
 ## Installation
 

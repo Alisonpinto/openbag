@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from collections.abc import Iterator
 from typing import Protocol
 
 import httpx
@@ -173,3 +175,77 @@ class OllamaClient:
         if not isinstance(content, str) or not content.strip():
             raise LLMError("Ollama returned an empty response.")
         return content.strip()
+
+    def stream_generate(
+        self,
+        prompt: str,
+        system_prompt: str | None = None,
+    ) -> Iterator[str]:
+        """Stream chat completion tokens incrementally from Ollama `/api/chat`."""
+        messages: list[dict[str, str]] = []
+        if system_prompt:
+            messages.append({"role": "system", "content": system_prompt})
+        messages.append({"role": "user", "content": prompt})
+
+        payload = {
+            "model": self.model,
+            "messages": messages,
+            "stream": True,
+        }
+
+        client, should_close = self._get_client()
+        yielded_any = False
+        try:
+            with client.stream("POST", f"{self.base_url}/api/chat", json=payload) as response:
+                if response.status_code == 404:
+                    installed: list[str] | None = None
+                    try:
+                        installed = self.list_models()
+                    except LLMError:
+                        installed = None
+                    raise LLMError(
+                        self._missing_model_message(self.model, installed_models=installed)
+                    )
+                response.raise_for_status()
+
+                for raw_line in response.iter_lines():
+                    if not raw_line or not raw_line.strip():
+                        continue
+                    try:
+                        chunk = json.loads(raw_line)
+                    except ValueError as exc:
+                        raise LLMError("Received malformed JSON chunk from Ollama.") from exc
+
+                    if not isinstance(chunk, dict):
+                        raise LLMError("Received invalid chunk structure from Ollama.")
+                    if "error" in chunk:
+                        raise LLMError(f"Ollama error: {chunk['error']}")
+
+                    message = chunk.get("message")
+                    content = message.get("content") if isinstance(message, dict) else None
+                    if isinstance(content, str) and content:
+                        yielded_any = True
+                        yield content
+
+                    if chunk.get("done") is True:
+                        break
+        except httpx.ConnectError as exc:
+            raise LLMError(
+                f"Cannot connect to Ollama at {self.base_url}. Is `ollama serve` running?"
+            ) from exc
+        except httpx.TimeoutException as exc:
+            raise LLMError(
+                f"Ollama request timed out after {self.timeout:.0f}s for model '{self.model}'."
+            ) from exc
+        except httpx.HTTPStatusError as exc:
+            raise LLMError(
+                f"Ollama HTTP {exc.response.status_code} error: {exc.response.text}"
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise LLMError(f"Connection interrupted while streaming from Ollama: {exc}") from exc
+        finally:
+            if should_close:
+                client.close()
+
+        if not yielded_any:
+            raise LLMError("Ollama returned an empty response.")
