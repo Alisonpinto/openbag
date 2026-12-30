@@ -7,6 +7,7 @@ from collections.abc import Iterator
 from pydantic import BaseModel
 
 from openbag.llm import LLMProvider, OllamaClient, build_codebase_qa_prompt
+from openbag.rag.conversation import ConversationManager
 from openbag.rag.retriever import RepositoryRetriever
 from openbag.repository.chunker import CodeChunk
 from openbag.vectorstore.chroma import StoredMatch, sanitize_collection_name
@@ -58,15 +59,48 @@ class RAGPipeline:
         """Retrieve ranked code chunks matching a query."""
         return self.retriever.retrieve(repo_name, query, top_k=top_k)
 
+    @staticmethod
+    def _build_retrieval_query(
+        question: str,
+        conversation: ConversationManager | None,
+    ) -> str:
+        """Anchor follow-up retrieval with the previous user question when available."""
+        if conversation is None:
+            return question
+        prev_user = conversation.last_user_message()
+        if prev_user and prev_user != question:
+            return f"{prev_user}\n{question}"
+        return question
+
+    @staticmethod
+    def _call_generate(
+        provider: LLMProvider,
+        user_prompt: str,
+        system_prompt: str,
+        history: list[dict[str, str]],
+    ) -> str:
+        if history:
+            try:
+                return provider.generate(
+                    user_prompt,
+                    system_prompt=system_prompt,
+                    history=history,  # type: ignore[call-arg]
+                )
+            except TypeError:
+                pass
+        return provider.generate(user_prompt, system_prompt=system_prompt)
+
     def answer_question(
         self,
         repo_name: str,
         question: str,
         llm: LLMProvider | None = None,
         top_k: int | None = None,
+        conversation: ConversationManager | None = None,
     ) -> RAGAnswer:
         """Retrieve repository context and synthesize an answer using an LLM."""
-        matches = self.retrieve_context(repo_name, question, top_k=top_k)
+        retrieval_query = self._build_retrieval_query(question, conversation)
+        matches = self.retrieve_context(repo_name, retrieval_query, top_k=top_k)
         if not matches:
             return RAGAnswer(
                 question=question,
@@ -77,10 +111,14 @@ class RAGPipeline:
                 ),
                 matches=[],
             )
+        history = conversation.get_history() if conversation is not None else []
         context = self.format_context(matches)
         system_prompt, user_prompt = build_codebase_qa_prompt(question, context, repo_name)
         provider = llm or OllamaClient()
-        answer = provider.generate(user_prompt, system_prompt=system_prompt)
+        answer = self._call_generate(provider, user_prompt, system_prompt, history)
+        if conversation is not None:
+            conversation.add_user_message(question)
+            conversation.add_assistant_message(answer)
         return RAGAnswer(
             question=question,
             repo_name=repo_name,
@@ -94,9 +132,11 @@ class RAGPipeline:
         question: str,
         llm: LLMProvider | None = None,
         top_k: int | None = None,
+        conversation: ConversationManager | None = None,
     ) -> tuple[list[StoredMatch], Iterator[str]]:
         """Retrieve repository context and stream an LLM answer incrementally."""
-        matches = self.retrieve_context(repo_name, question, top_k=top_k)
+        retrieval_query = self._build_retrieval_query(question, conversation)
+        matches = self.retrieve_context(repo_name, retrieval_query, top_k=top_k)
         if not matches:
             empty_msg = (
                 f"No relevant context was found in the indexed repository `{repo_name}`. "
@@ -104,13 +144,45 @@ class RAGPipeline:
             )
             return [], iter([empty_msg])
 
+        history = conversation.get_history() if conversation is not None else []
+        if conversation is not None:
+            conversation.add_user_message(question)
+
         context = self.format_context(matches)
         system_prompt, user_prompt = build_codebase_qa_prompt(question, context, repo_name)
         provider = llm or OllamaClient()
         stream_fn = getattr(provider, "stream_generate", None)
+
         if callable(stream_fn):
-            return matches, stream_fn(user_prompt, system_prompt=system_prompt)
-        return matches, iter([provider.generate(user_prompt, system_prompt=system_prompt)])
+            try:
+                raw_stream = (
+                    stream_fn(user_prompt, system_prompt=system_prompt, history=history)
+                    if history
+                    else stream_fn(user_prompt, system_prompt=system_prompt)
+                )
+            except TypeError:
+                raw_stream = stream_fn(user_prompt, system_prompt=system_prompt)
+        else:
+            raw_stream = iter([self._call_generate(provider, user_prompt, system_prompt, history)])
+
+        def _tracked_stream() -> Iterator[str]:
+            collected: list[str] = []
+            completed = False
+            try:
+                for token in raw_stream:
+                    collected.append(token)
+                    yield token
+                completed = True
+            finally:
+                close_fn = getattr(raw_stream, "close", None)
+                if callable(close_fn):
+                    close_fn()
+                if completed and conversation is not None:
+                    full_answer = "".join(collected).strip()
+                    if full_answer:
+                        conversation.add_assistant_message(full_answer)
+
+        return matches, _tracked_stream()
 
     @staticmethod
     def format_context(matches: list[StoredMatch]) -> str:

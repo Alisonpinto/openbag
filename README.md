@@ -36,6 +36,7 @@ OpenBag combines local-first Retrieval-Augmented Generation (RAG), Tree-sitter s
 - **`Model '<name>' is not installed`**: Run `ollama pull <name>`, or switch models with `--model <name>` / `/model <name>`.
 - **Request timeout**: Large models may take longer on CPU; try a smaller model such as `llama3.2` or `qwen2.5-coder:3b`.
 - **Streaming & Interruption**: `openbag ask` and the interactive shell stream responses progressively as Ollama generates them (`--no-stream` disables streaming). Press `Ctrl+C` at any time to stop generation cleanly without losing partial output; if Ollama disconnects mid-stream, any text already generated is preserved above the error notice.
+- **Conversation History & Privacy**: The interactive shell retains recent Q&A turns in memory (`OPENBAG_MAX_HISTORY_PAIRS=6`, `OPENBAG_MAX_HISTORY_CHARS=6000`) so follow-up questions like *"Where is it defined?"* reuse prior context while still retrieving fresh repository chunks. History is never written to disk or sent outside your local Ollama server, and `/clear` resets conversation history without touching the ChromaDB index or settings.
 
 ## Installation
 

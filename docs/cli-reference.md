@@ -26,6 +26,8 @@ All environment variables use the `OPENBAG_` prefix and can be placed in `.env`:
 - `OPENBAG_GITHUB_TOKEN`: Optional GitHub personal access token.
 - `OPENBAG_MAX_FILE_SIZE_KB`: Maximum source file size to index (`512`).
 - `OPENBAG_RETRIEVAL_TOP_K`: Default number of retrieved chunks (`5`).
+- `OPENBAG_MAX_HISTORY_PAIRS`: Maximum previous user/assistant turn pairs retained for follow-ups (`6`).
+- `OPENBAG_MAX_HISTORY_CHARS`: Maximum total characters of conversation history sent per request (`6000`).
 - `OPENBAG_DEV_LANGUAGES`: JSON list of languages (e.g. `["python"]`).
 - `OPENBAG_DEV_EXPERIENCE`: `beginner`, `intermediate`, or `advanced`.
 - `OPENBAG_DEV_KNOWLEDGE`: JSON list of knowledge areas (e.g. `["git", "linux"]`).
@@ -37,6 +39,7 @@ Running `openbag` with no arguments launches the interactive welcome interface:
 - `<question>`: Ask a natural-language question about the current indexed repository.
 - `/model [name]`: Show installed Ollama models or switch the active model for the session.
 - `/retry`: Retry the connection to the Ollama server and refresh model availability.
+- `/clear`: Reset in-memory conversation history and redraw the welcome header (keeps the ChromaDB index and settings intact).
 - `/analyse [target]`: Analyse and index a repository.
 - `/architecture [target]`, `/issues`, `/explain-issue <n>`, `/recommend`, `/config`, `/clear`, `/help`, `/exit`.
 
@@ -47,3 +50,4 @@ Running `openbag` with no arguments launches the interactive welcome interface:
 3. Configure a custom host or default model via `OPENBAG_OLLAMA_BASE_URL` and `OPENBAG_OLLAMA_MODEL` in `.env`, or override per command with `--model <name>` / `/model <name>`.
 4. If you see **Cannot connect to Ollama**, verify `ollama serve` is running and run `/retry`. If you see **Model not installed**, run `ollama pull <model>`.
 5. **Streaming & Interruption**: Responses stream progressively in a live Markdown panel. Press `Ctrl+C` during generation to close the HTTP stream cleanly and keep the partial response; if the connection drops mid-stream, partial text is preserved alongside the error message.
+6. **Conversation History**: Follow-up questions in the interactive shell automatically include bounded recent conversation history alongside freshly retrieved repository context. History stays strictly in memory, is sent only to your configured Ollama instance, and can be reset at any time with `/clear`.

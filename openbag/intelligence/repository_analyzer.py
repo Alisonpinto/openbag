@@ -9,7 +9,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 
 from openbag.llm import LLMError, LLMProvider, OllamaClient
-from openbag.rag import RAGPipeline
+from openbag.rag import ConversationManager, RAGPipeline
 from openbag.repository import CodeChunk, LoadedFile
 from openbag.vectorstore import StoredMatch
 
@@ -86,6 +86,7 @@ class RepositoryAnalyzer:
         repo_name: str,
         question: str,
         top_k: int | None = None,
+        conversation: ConversationManager | None = None,
     ) -> RepositoryAnswer:
         """Answer a natural-language question about an indexed repository."""
         rag_answer = self.pipeline.answer_question(
@@ -93,6 +94,7 @@ class RepositoryAnalyzer:
             question=question,
             llm=self.llm,
             top_k=top_k,
+            conversation=conversation,
         )
         return RepositoryAnswer(
             question=question,
@@ -106,6 +108,7 @@ class RepositoryAnalyzer:
         repo_name: str,
         question: str,
         top_k: int | None = None,
+        conversation: ConversationManager | None = None,
     ) -> tuple[list[FileReference], Iterator[str]]:
         """Stream an answer to a repository question along with deduplicated references."""
         matches, token_stream = self.pipeline.stream_answer_question(
@@ -113,6 +116,7 @@ class RepositoryAnalyzer:
             question=question,
             llm=self.llm,
             top_k=top_k,
+            conversation=conversation,
         )
         return self.extract_references(matches), token_stream
 

@@ -51,6 +51,10 @@ class OpenBagSettings(BaseSettings):
     max_file_size_kb: int = Field(default=512, ge=1)
     retrieval_top_k: int = Field(default=5, ge=1)
 
+    # Conversation history limits
+    max_history_pairs: int = Field(default=6, ge=0)
+    max_history_chars: int = Field(default=6000, ge=0)
+
     # Developer profile
     dev_languages: list[str] = Field(default_factory=list)
     dev_experience: DifficultyLevel = DifficultyLevel.BEGINNER

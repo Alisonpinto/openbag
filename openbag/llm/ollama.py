@@ -124,12 +124,14 @@ class OllamaClient:
         if not self.is_model_available(target, installed_models=installed):
             raise LLMError(self._missing_model_message(target, installed_models=installed))
 
-    def generate(self, prompt: str, system_prompt: str | None = None) -> str:
+    def generate(
+        self,
+        prompt: str,
+        system_prompt: str | None = None,
+        history: list[dict[str, str]] | None = None,
+    ) -> str:
         """Send a chat completion request to Ollama and return the generated text."""
-        messages: list[dict[str, str]] = []
-        if system_prompt:
-            messages.append({"role": "system", "content": system_prompt})
-        messages.append({"role": "user", "content": prompt})
+        messages = self._build_messages(prompt, system_prompt=system_prompt, history=history)
 
         payload = {
             "model": self.model,
@@ -176,16 +178,33 @@ class OllamaClient:
             raise LLMError("Ollama returned an empty response.")
         return content.strip()
 
+    @staticmethod
+    def _build_messages(
+        prompt: str,
+        system_prompt: str | None = None,
+        history: list[dict[str, str]] | None = None,
+    ) -> list[dict[str, str]]:
+        """Assemble `/api/chat` messages with optional system prompt and history."""
+        messages: list[dict[str, str]] = []
+        if system_prompt:
+            messages.append({"role": "system", "content": system_prompt})
+        if history:
+            for item in history:
+                role = item.get("role")
+                content = item.get("content", "")
+                if role in {"user", "assistant"} and isinstance(content, str) and content.strip():
+                    messages.append({"role": role, "content": content})
+        messages.append({"role": "user", "content": prompt})
+        return messages
+
     def stream_generate(
         self,
         prompt: str,
         system_prompt: str | None = None,
+        history: list[dict[str, str]] | None = None,
     ) -> Iterator[str]:
         """Stream chat completion tokens incrementally from Ollama `/api/chat`."""
-        messages: list[dict[str, str]] = []
-        if system_prompt:
-            messages.append({"role": "system", "content": system_prompt})
-        messages.append({"role": "user", "content": prompt})
+        messages = self._build_messages(prompt, system_prompt=system_prompt, history=history)
 
         payload = {
             "model": self.model,

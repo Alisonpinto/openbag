@@ -115,7 +115,7 @@ def test_interactive_offline_retry_and_question_fallback(monkeypatch) -> None:
         ],
     )
 
-    def offline_stream_ask(self, repo_name, question, top_k=None):
+    def offline_stream_ask(self, repo_name, question, top_k=None, conversation=None):
         def _err_gen():
             raise LLMError("Cannot connect to Ollama")
             yield ""
@@ -138,6 +138,21 @@ def test_interactive_offline_retry_and_question_fallback(monkeypatch) -> None:
     )
     assert "LLM Inference Error" in buf.getvalue()
     assert "app.py:1-5" in buf.getvalue()
+
+
+def test_interactive_clear_resets_conversation_history(monkeypatch) -> None:
+    """/clear resets conversation history without exiting the interactive session."""
+    buf = StringIO()
+    test_console = Console(file=buf, width=90, force_terminal=False)
+    state = InteractiveState(model="llama3.2")
+    state.conversation.add_user_message("Explain auth")
+    state.conversation.add_assistant_message("Auth is in auth.py.")
+    assert len(state.conversation) == 2
+
+    monkeypatch.setattr("openbag.cli.interactive.OllamaClient.is_available", lambda self: False)
+    assert handle_interactive_input("/clear", test_console, lambda _: None, state=state) is True
+    assert len(state.conversation) == 0
+    assert "Conversation history cleared." in buf.getvalue()
 
 
 def test_render_streaming_answer_ctrl_c_and_midstream_error() -> None:
