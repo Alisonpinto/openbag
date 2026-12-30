@@ -13,7 +13,7 @@
 | `openbag ask <question>` | Answer natural-language questions using RAG retrieval and Ollama (`--repo`, `--top-k`, `--model`, `--stream/--no-stream`). |
 | `openbag explain-symbol <name>` | Explain a specific function or class (`--repo`, `--top-k`, `--model`). |
 | `openbag issues` | Fetch and classify open GitHub issues (`--repo`, `--limit`, `--level`, `--model`). |
-| `openbag explain-issue <number>` | Show difficulty classification, required skills, relevant files, and starting point for an issue (`--repo`, `--model`). |
+| `openbag explain-issue <number>` | Generate detailed, grounded issue guidance: explanation, relevant files, symbols, skills, implementation plan, and test suggestions (`--repo`, `--model`, `--format`, `--output`, `--ai/--no-ai`). |
 | `openbag recommend` | Rank open GitHub issues matched to your developer profile (`--repo`, `--limit`, `--level`, `--min-score`, `--language`, `--experience`, `--model`). |
 
 ## Environment Variables
@@ -57,3 +57,4 @@ Running `openbag` with no arguments launches the interactive welcome interface:
 8. **Technology Detection**: Supports Python (`requirements*.txt`, `pyproject.toml`, `Pipfile`, `setup.cfg`, static `setup.py`), Node.js (`package.json` + npm/Yarn/pnpm lockfiles), and Java (`pom.xml`, `build.gradle*`). Never executes repository code or installs dependencies; malformed or unsupported manifests produce warnings without blocking the rest of the summary.
 9. **Architecture Mapping**: `openbag architecture` runs static analysis by default (Ollama is optional via `--index`) and supports `--depth`, `--format terminal|markdown|mermaid`, `--output`, and `--max-nodes`. Internal import relationship extraction supports Python (including relative imports, excluding stdlib/external packages) and relative JS/TS imports; unsupported languages are noted in the Limitations section.
 10. **Contributor Onboarding**: `openbag onboard` reuses architecture and technology detection to recommend only files that actually exist in the repository, distinguishing `documented` commands (from README/CONTRIBUTING/`package.json`/`Makefile`) from `suggested` commands (inferred from manifests). Ollama is optional (`--ai`), and missing README, CONTRIBUTING, or test suites are reported under Limitations.
+11. **Detailed Issue Guidance**: `openbag explain-issue <number>` combines `IssueClassifier`, RAG retrieval, and Tree-sitter/AST symbol extraction to produce beginner-friendly issue explanations, verified file/symbol references, required/helpful skills, implementation steps, and test suggestions. Works offline with `--no-ai` or when Ollama is unavailable.

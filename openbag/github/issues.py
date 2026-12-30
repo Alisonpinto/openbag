@@ -31,6 +31,7 @@ class GitHubIssue(BaseModel):
     url: str = ""
     author: str | None = None
     comments_count: int = 0
+    is_pull_request: bool = False
     comments: list[IssueComment] = Field(default_factory=list)
 
 
@@ -103,5 +104,6 @@ def fetch_issue_detail(
         url=issue.html_url,
         author=issue.user.login if issue.user else None,
         comments_count=issue.comments,
+        is_pull_request=issue.pull_request is not None,
         comments=comments,
     )

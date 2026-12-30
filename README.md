@@ -41,6 +41,7 @@ OpenBag combines local-first Retrieval-Augmented Generation (RAG), Tree-sitter s
 - **Technology & Dependency Detection**: `openbag technologies [target]` inspects Python (`requirements*.txt`, `pyproject.toml`, `Pipfile`, `setup.cfg`, static `setup.py` AST), Node.js (`package.json`, `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`), and Java (`pom.xml`, `build.gradle`, `build.gradle.kts`) files without executing repository code. Malformed or unsupported manifests (e.g. `Cargo.toml`, `go.mod`) are reported gracefully without interrupting detection.
 - **Repository Architecture Maps**: `openbag architecture [target]` builds a static directory tree, detects entry points and important modules, maps internal Python and JS/TS import relationships, integrates Issue #5 technology detection, and exports terminal, Markdown, or Mermaid (`--format mermaid --output architecture.mmd`) reports without requiring Ollama or executing repository code.
 - **Contributor Onboarding**: `openbag onboard [target]` generates a newcomer guide covering project overview, structure, key files, documented vs. suggested setup/run/test commands, prioritized reading order, and starter contribution steps (`--format terminal|markdown`, `--output ONBOARDING.md`, optional `--ai` with Ollama).
+- **Detailed Issue Guidance**: `openbag explain-issue <number>` explains a GitHub issue in simple language, identifies verified relevant files and AST/Tree-sitter symbols, lists required vs. helpful skills, proposes a step-by-step implementation plan, and suggests tests grounded in existing test files (`--repo`, `--model`, `--format terminal|markdown`, `--output`, `--no-ai`).
 
 ## Installation
 
@@ -105,8 +106,10 @@ openbag explain-symbol OpenBagSettings
 # List and classify open GitHub issues
 openbag issues --level beginner
 
-# Explain a specific GitHub issue
+# Explain a specific GitHub issue with grounded implementation guidance
 openbag explain-issue 42
+openbag explain-issue 42 --repo owner/repo
+openbag explain-issue 42 --format markdown --output issue-guide.md
 
 # Get personalised issue recommendations
 openbag recommend --language python --experience beginner

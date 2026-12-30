@@ -8,7 +8,9 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
+from openbag.github.issues import GitHubIssue
 from openbag.intelligence.architecture_mapper import ArchitectureMapper, ArchitectureReport
+from openbag.intelligence.issue_guidance import IssueGuidance, IssueGuidanceGenerator
 from openbag.intelligence.onboarding import OnboardingGenerator, OnboardingGuide
 from openbag.intelligence.technology_detector import TechnologyDetector, TechnologySummary
 from openbag.llm import LLMError, LLMProvider, OllamaClient
@@ -270,5 +272,20 @@ class RepositoryAnalyzer:
             loaded_files=loaded_files,
             all_file_paths=all_file_paths,
             llm=self.llm,
+            use_llm=use_llm,
+        )
+
+    def explain_issue_guidance(
+        self,
+        repo_name: str,
+        issue: GitHubIssue,
+        loaded_files: list[LoadedFile] | None = None,
+        use_llm: bool = True,
+    ) -> IssueGuidance:
+        """Generate detailed, grounded guidance for a GitHub issue."""
+        return IssueGuidanceGenerator(pipeline=self.pipeline, llm=self.llm).generate(
+            repo_name=repo_name,
+            issue=issue,
+            loaded_files=loaded_files,
             use_llm=use_llm,
         )
