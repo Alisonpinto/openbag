@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from enum import Enum
 from pathlib import Path
 from typing import Annotated
 
@@ -28,10 +29,12 @@ from openbag.github import (
     parse_github_repo_url,
 )
 from openbag.intelligence import (
+    ArchitectureReport,
     FileReference,
     IssueClassifier,
     RepositoryAnalyzer,
     TechnologySummary,
+    format_markdown_report,
 )
 from openbag.llm import LLMError, OllamaClient
 from openbag.rag import IndexResult, RAGPipeline
@@ -316,24 +319,102 @@ def ask_command(
         _render_references(refs, f"File References — {repo_name}")
 
 
+class ArchitectureFormat(str, Enum):
+    """Supported output formats for `openbag architecture`."""
+
+    TERMINAL = "terminal"
+    MARKDOWN = "markdown"
+    MERMAID = "mermaid"
+
+
+def _render_architecture_terminal(report: ArchitectureReport) -> None:
+    """Render a full `ArchitectureReport` in the terminal with Rich."""
+    console.print(
+        Panel(
+            Markdown(report.overview),
+            title=f"Architecture — {report.repo_name}",
+            border_style="cyan",
+        )
+    )
+    console.print(Panel(report.directory_tree, title="Directory Tree", border_style="blue"))
+
+    if report.technologies.frameworks or report.technologies.package_managers:
+        fw = ", ".join(f.name for f in report.technologies.frameworks) or "None"
+        pm = ", ".join(report.technologies.package_managers) or "None"
+        console.print(f"[bold]Frameworks:[/bold] {fw}  |  [bold]Package Managers:[/bold] {pm}")
+
+    if report.entry_points:
+        ep_table = Table(title="Entry Points", show_header=True, header_style="bold cyan")
+        ep_table.add_column("Target", style="bold")
+        ep_table.add_column("Kind")
+        ep_table.add_column("Confidence")
+        ep_table.add_column("Evidence")
+        for ep in report.entry_points:
+            ep_table.add_row(ep.target, ep.kind, ep.confidence, ep.evidence)
+        console.print(ep_table)
+
+    if report.important_modules:
+        mod_table = Table(title="Important Modules", show_header=True, header_style="bold cyan")
+        mod_table.add_column("Module", style="bold")
+        mod_table.add_column("Role")
+        mod_table.add_column("Evidence")
+        for mod in report.important_modules[:15]:
+            mod_table.add_row(mod.path, mod.role, mod.reason)
+        console.print(mod_table)
+
+    if report.module_relationships:
+        rel_table = Table(
+            title=f"Module Relationships ({len(report.module_relationships)} total)",
+            show_header=True,
+            header_style="bold cyan",
+        )
+        rel_table.add_column("Source", style="bold")
+        rel_table.add_column("Target")
+        rel_table.add_column("Kind")
+        for edge in report.module_relationships[:15]:
+            rel_table.add_row(edge.source, edge.target, edge.kind)
+        console.print(rel_table)
+
+    if report.limitations:
+        for lim in report.limitations:
+            console.print(f"[yellow]Note:[/yellow] {lim}")
+
+
 def architecture_command(
     target: Annotated[
         str,
         typer.Argument(help="Local repository path or GitHub repository URL."),
     ] = ".",
+    depth: Annotated[
+        int,
+        typer.Option("--depth", "-d", min=1, max=10, help="Maximum directory tree depth."),
+    ] = 3,
+    output_format: Annotated[
+        ArchitectureFormat,
+        typer.Option("--format", "-f", help="Output format: terminal, markdown, or mermaid."),
+    ] = ArchitectureFormat.TERMINAL,
+    output: Annotated[
+        Path | None,
+        typer.Option("--output", "-o", help="Write generated architecture output to a file."),
+    ] = None,
+    max_nodes: Annotated[
+        int,
+        typer.Option("--max-nodes", min=5, max=100, help="Maximum nodes in Mermaid diagram."),
+    ] = 25,
     model: Annotated[
         str | None,
         typer.Option("--model", "-m", help="Override the configured Ollama model name."),
     ] = None,
     index: Annotated[
         bool,
-        typer.Option("--index/--no-index", help="Index chunks before generating overview."),
-    ] = True,
+        typer.Option("--index/--no-index", help="Index chunks and enrich overview with Ollama."),
+    ] = False,
 ) -> None:
-    """Explain the architecture, directories, and key modules of a repository."""
+    """Generate a repository architecture map, entry points, and dependency diagram."""
     try:
         if _is_github_target(target):
             metadata = fetch_github_repository(target)
+            raw_files = list_github_repository_files(target, ref=metadata.default_branch)
             loaded_files = load_github_repository_files(target, ref=metadata.default_branch)
         else:
             local_path = Path(target)
@@ -343,37 +424,51 @@ def architecture_command(
                     "nor a valid GitHub repository URL."
                 )
             metadata = load_local_git_repository(local_path)
+            raw_files = list_local_git_files(local_path)
             loaded_files = load_local_repository_files(local_path)
     except GitHubServiceError as exc:
         _render_error("Repository Error", str(exc))
         raise typer.Exit(code=1) from exc
 
-    chunks = chunk_repository(loaded_files)
+    all_paths = [f.path for f in raw_files]
     pipeline = RAGPipeline()
-    if index and chunks:
-        pipeline.index_repository(metadata.full_name, chunks)
+    if index and loaded_files:
+        chunks = chunk_repository(loaded_files)
+        if chunks:
+            pipeline.index_repository(metadata.full_name, chunks)
 
     analyzer = RepositoryAnalyzer(pipeline=pipeline, llm=OllamaClient(model=model))
-    summary = analyzer.explain_architecture(metadata.full_name, loaded_files, chunks)
-
-    console.print(
-        Panel(
-            Markdown(summary.overview),
-            title=f"Architecture — {summary.repo_name}",
-            border_style="cyan",
-        )
+    report = analyzer.generate_architecture_report(
+        repo_name=metadata.full_name,
+        loaded_files=loaded_files,
+        all_file_paths=all_paths,
+        depth=depth,
+        max_nodes=max_nodes,
+        include_llm_overview=index,
     )
-    if summary.top_directories:
-        console.print(f"[bold]Top Directories:[/bold] {', '.join(summary.top_directories)}")
-    if summary.key_symbols:
-        console.print(f"[bold]Key Symbols:[/bold] {', '.join(summary.key_symbols[:8])}")
-    tech = analyzer.analyze_technologies(metadata.full_name, loaded_files)
-    if tech.frameworks:
-        fw_names = ", ".join(fw.name for fw in tech.frameworks)
-        console.print(f"[bold]Frameworks:[/bold] {fw_names}")
-    if tech.package_managers:
-        console.print(f"[bold]Package Managers:[/bold] {', '.join(tech.package_managers)}")
-    _render_references(summary.references, f"Referenced Files — {summary.repo_name}")
+
+    if output_format == ArchitectureFormat.MARKDOWN:
+        rendered = format_markdown_report(report)
+    elif output_format == ArchitectureFormat.MERMAID:
+        rendered = report.mermaid_diagram + "\n"
+    else:
+        rendered = format_markdown_report(report)
+
+    if output is not None:
+        try:
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_text(rendered, encoding="utf-8")
+            console.print(f"[green]Saved architecture output to {output}[/green]")
+        except OSError as exc:
+            _render_error("Output Error", f"Failed to write '{output}': {exc}")
+            raise typer.Exit(code=1) from exc
+        if output_format != ArchitectureFormat.TERMINAL:
+            return
+
+    if output_format == ArchitectureFormat.TERMINAL:
+        _render_architecture_terminal(report)
+    else:
+        console.print(rendered)
 
 
 def _render_technology_summary(summary: TechnologySummary) -> None:

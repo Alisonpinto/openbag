@@ -289,7 +289,7 @@ def test_architecture_and_explain_symbol_commands(monkeypatch, tmp_path: Path) -
     arch_result = runner.invoke(app, ["architecture", str(git_dir), "--no-index"])
     assert arch_result.exit_code == 0
     assert "Architecture" in arch_result.stdout
-    assert "Single-module app" in arch_result.stdout
+    assert "Directory Tree" in arch_result.stdout
 
     sym_result = runner.invoke(app, ["explain-symbol", "run", "--repo", str(git_dir)])
     assert sym_result.exit_code == 0

@@ -8,6 +8,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
+from openbag.intelligence.architecture_mapper import ArchitectureMapper, ArchitectureReport
 from openbag.intelligence.technology_detector import TechnologyDetector, TechnologySummary
 from openbag.llm import LLMError, LLMProvider, OllamaClient
 from openbag.rag import ConversationManager, RAGPipeline, build_verified_citations
@@ -215,3 +216,42 @@ class RepositoryAnalyzer:
             overview=overview,
             references=references,
         )
+
+    def generate_architecture_report(
+        self,
+        repo_name: str,
+        loaded_files: list[LoadedFile],
+        all_file_paths: list[str] | None = None,
+        depth: int = 3,
+        max_nodes: int = 25,
+        include_llm_overview: bool = False,
+    ) -> ArchitectureReport:
+        """Build a full static architecture map, optionally enriched with an LLM summary."""
+        mapper = ArchitectureMapper()
+        report = mapper.build_report(
+            repo_name=repo_name,
+            loaded_files=loaded_files,
+            all_file_paths=all_file_paths,
+            depth=depth,
+            max_nodes=max_nodes,
+        )
+        if include_llm_overview and loaded_files:
+            prompt = (
+                f"Repository: {repo_name}\n"
+                f"Entry points: {[ep.target for ep in report.entry_points]}\n"
+                f"Important modules: {[m.path for m in report.important_modules[:10]]}\n"
+                f"Frameworks: {[f.name for f in report.technologies.frameworks]}\n\n"
+                "Provide a concise 2-3 sentence architectural overview."
+            )
+            try:
+                report = report.model_copy(
+                    update={
+                        "overview": self.llm.generate(
+                            prompt,
+                            system_prompt="Summarize the repository architecture concisely.",
+                        )
+                    }
+                )
+            except LLMError:
+                pass
+        return report

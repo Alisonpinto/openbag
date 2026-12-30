@@ -1,0 +1,105 @@
+flowchart TD
+    %% Note: Diagram limited to top 25 of 45 modules
+    openbag___init___py["openbag/__init__.py"]
+    openbag_cli_commands_py["openbag/cli/commands.py"]
+    openbag_cli_interactive_py["openbag/cli/interactive.py"]
+    openbag_cli_streaming_py["openbag/cli/streaming.py"]
+    openbag_config_py["openbag/config.py"]
+    openbag_github___init___py["openbag/github/__init__.py"]
+    openbag_github_client_py["openbag/github/client.py"]
+    openbag_intelligence___init___py["openbag/intelligence/__init__.py"]
+    openbag_intelligence_issue_classifier_py["openbag/intelligence/issue_classifier.py"]
+    openbag_intelligence_repository_analyzer_py["openbag/intelligence/repository_analyzer.py"]
+    openbag_llm___init___py["openbag/llm/__init__.py"]
+    openbag_main_py["openbag/main.py"]
+    openbag_rag___init___py["openbag/rag/__init__.py"]
+    openbag_rag_pipeline_py["openbag/rag/pipeline.py"]
+    openbag_rag_retriever_py["openbag/rag/retriever.py"]
+    openbag_repository___init___py["openbag/repository/__init__.py"]
+    openbag_repository_chunker_py["openbag/repository/chunker.py"]
+    openbag_repository_loader_py["openbag/repository/loader.py"]
+    openbag_vectorstore___init___py["openbag/vectorstore/__init__.py"]
+    openbag_vectorstore_chroma_py["openbag/vectorstore/chroma.py"]
+    tests_test_citations_and_retrieval_py["tests/test_citations_and_retrieval.py"]
+    tests_test_cli_py["tests/test_cli.py"]
+    tests_test_conversation_py["tests/test_conversation.py"]
+    tests_test_intelligence_py["tests/test_intelligence.py"]
+    tests_test_interactive_py["tests/test_interactive.py"]
+    openbag_cli_commands_py --> openbag___init___py
+    openbag_cli_commands_py --> openbag_cli_streaming_py
+    openbag_cli_commands_py --> openbag_config_py
+    openbag_cli_commands_py --> openbag_github___init___py
+    openbag_cli_commands_py --> openbag_intelligence___init___py
+    openbag_cli_commands_py --> openbag_llm___init___py
+    openbag_cli_commands_py --> openbag_rag___init___py
+    openbag_cli_commands_py --> openbag_repository___init___py
+    openbag_cli_interactive_py --> openbag___init___py
+    openbag_cli_interactive_py --> openbag_cli_streaming_py
+    openbag_cli_interactive_py --> openbag_config_py
+    openbag_cli_interactive_py --> openbag_github___init___py
+    openbag_cli_interactive_py --> openbag_intelligence___init___py
+    openbag_cli_interactive_py --> openbag_llm___init___py
+    openbag_cli_interactive_py --> openbag_rag___init___py
+    openbag_cli_streaming_py --> openbag_llm___init___py
+    openbag_github___init___py --> openbag_github_client_py
+    openbag_github_client_py --> openbag_config_py
+    openbag_intelligence___init___py --> openbag_intelligence_issue_classifier_py
+    openbag_intelligence___init___py --> openbag_intelligence_repository_analyzer_py
+    openbag_intelligence_issue_classifier_py --> openbag_config_py
+    openbag_intelligence_issue_classifier_py --> openbag_llm___init___py
+    openbag_intelligence_issue_classifier_py --> openbag_rag___init___py
+    openbag_intelligence_repository_analyzer_py --> openbag_intelligence___init___py
+    openbag_intelligence_repository_analyzer_py --> openbag_llm___init___py
+    openbag_intelligence_repository_analyzer_py --> openbag_rag___init___py
+    openbag_intelligence_repository_analyzer_py --> openbag_repository___init___py
+    openbag_intelligence_repository_analyzer_py --> openbag_vectorstore___init___py
+    openbag_main_py --> openbag___init___py
+    openbag_main_py --> openbag_cli_commands_py
+    openbag_main_py --> openbag_cli_interactive_py
+    openbag_rag___init___py --> openbag_rag_pipeline_py
+    openbag_rag___init___py --> openbag_rag_retriever_py
+    openbag_rag_pipeline_py --> openbag_llm___init___py
+    openbag_rag_pipeline_py --> openbag_rag_retriever_py
+    openbag_rag_pipeline_py --> openbag_repository_chunker_py
+    openbag_rag_pipeline_py --> openbag_vectorstore_chroma_py
+    openbag_rag_retriever_py --> openbag_config_py
+    openbag_rag_retriever_py --> openbag_repository_chunker_py
+    openbag_rag_retriever_py --> openbag_vectorstore_chroma_py
+    openbag_repository___init___py --> openbag_repository_chunker_py
+    openbag_repository___init___py --> openbag_repository_loader_py
+    openbag_repository_chunker_py --> openbag_repository_loader_py
+    openbag_repository_loader_py --> openbag_config_py
+    openbag_repository_loader_py --> openbag_github_client_py
+    openbag_vectorstore___init___py --> openbag_vectorstore_chroma_py
+    openbag_vectorstore_chroma_py --> openbag_config_py
+    openbag_vectorstore_chroma_py --> openbag_repository_chunker_py
+    tests_test_citations_and_retrieval_py --> openbag_llm___init___py
+    tests_test_citations_and_retrieval_py --> openbag_rag___init___py
+    tests_test_citations_and_retrieval_py --> openbag_repository___init___py
+    tests_test_citations_and_retrieval_py --> openbag_vectorstore___init___py
+    tests_test_cli_py --> openbag___init___py
+    tests_test_cli_py --> openbag_github___init___py
+    tests_test_cli_py --> openbag_intelligence___init___py
+    tests_test_cli_py --> openbag_llm___init___py
+    tests_test_cli_py --> openbag_main_py
+    tests_test_cli_py --> openbag_rag___init___py
+    tests_test_cli_py --> openbag_repository___init___py
+    tests_test_cli_py --> openbag_vectorstore___init___py
+    tests_test_conversation_py --> openbag_llm___init___py
+    tests_test_conversation_py --> openbag_rag___init___py
+    tests_test_conversation_py --> openbag_repository___init___py
+    tests_test_conversation_py --> openbag_vectorstore___init___py
+    tests_test_intelligence_py --> openbag_config_py
+    tests_test_intelligence_py --> openbag_github___init___py
+    tests_test_intelligence_py --> openbag_intelligence___init___py
+    tests_test_intelligence_py --> openbag_llm___init___py
+    tests_test_intelligence_py --> openbag_rag___init___py
+    tests_test_intelligence_py --> openbag_repository___init___py
+    tests_test_intelligence_py --> openbag_vectorstore___init___py
+    tests_test_interactive_py --> openbag___init___py
+    tests_test_interactive_py --> openbag_cli_interactive_py
+    tests_test_interactive_py --> openbag_cli_streaming_py
+    tests_test_interactive_py --> openbag_intelligence___init___py
+    tests_test_interactive_py --> openbag_llm___init___py
+    tests_test_interactive_py --> openbag_main_py
+    tests_test_interactive_py --> openbag_vectorstore___init___py

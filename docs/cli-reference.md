@@ -7,7 +7,7 @@
 | `openbag version` / `--version` | Show the installed OpenBag version. |
 | `openbag config` | Display active configuration with secrets masked. |
 | `openbag analyse <target>` | Inspect a local Git repo or GitHub URL, parse files, chunk code, and index into ChromaDB (`--no-index` to skip indexing). |
-| `openbag architecture [target]` | Summarize repository structure, directories, languages, key symbols, frameworks, and architecture overview. |
+| `openbag architecture [target]` | Generate directory tree, entry points, important modules, internal relationships, and Mermaid/Markdown architecture maps (`--depth`, `--format`, `--output`, `--max-nodes`, `--index/--no-index`). |
 | `openbag technologies [target]` | Detect languages, frameworks, dependencies, package managers, and build tools without executing repository code. |
 | `openbag ask <question>` | Answer natural-language questions using RAG retrieval and Ollama (`--repo`, `--top-k`, `--model`, `--stream/--no-stream`). |
 | `openbag explain-symbol <name>` | Explain a specific function or class (`--repo`, `--top-k`, `--model`). |
@@ -54,3 +54,4 @@ Running `openbag` with no arguments launches the interactive welcome interface:
 6. **Conversation History**: Follow-up questions in the interactive shell automatically include bounded recent conversation history alongside freshly retrieved repository context. History stays strictly in memory, is sent only to your configured Ollama instance, and can be reset at any time with `/clear`.
 7. **Grounded Answers & Citations**: OpenBag derives `path:start-end` file references directly from retrieved ChromaDB chunk metadata and validates citations in generated answers (flagging unverified references rather than guessing). When no sufficiently relevant context is retrieved, OpenBag reports insufficient evidence instead of calling the LLM; answers may still note uncertainty if retrieved snippets are partial.
 8. **Technology Detection**: Supports Python (`requirements*.txt`, `pyproject.toml`, `Pipfile`, `setup.cfg`, static `setup.py`), Node.js (`package.json` + npm/Yarn/pnpm lockfiles), and Java (`pom.xml`, `build.gradle*`). Never executes repository code or installs dependencies; malformed or unsupported manifests produce warnings without blocking the rest of the summary.
+9. **Architecture Mapping**: `openbag architecture` runs static analysis by default (Ollama is optional via `--index`) and supports `--depth`, `--format terminal|markdown|mermaid`, `--output`, and `--max-nodes`. Internal import relationship extraction supports Python (including relative imports, excluding stdlib/external packages) and relative JS/TS imports; unsupported languages are noted in the Limitations section.
