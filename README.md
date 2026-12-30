@@ -163,7 +163,7 @@ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/pytest -m "integration and not live" 
 .venv/bin/ruff format --check .
 ```
 
-See [docs/testing.md](docs/testing.md) for live Ollama/GitHub test instructions.
+See [docs/testing.md](docs/testing.md) for live Ollama/GitHub test instructions and [docs/security-and-privacy.md](docs/security-and-privacy.md) for security, credential handling, and local data privacy details.
 
 ## License
 
