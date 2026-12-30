@@ -14,6 +14,7 @@ from openbag.github.client import (
     translate_github_exception,
 )
 from openbag.github.repositories import list_github_repository_files, list_local_git_files
+from openbag.security import is_sensitive_file
 
 DEFAULT_IGNORED_DIRS = frozenset(
     {
@@ -122,7 +123,11 @@ def detect_language(path: str) -> str:
 
 
 def should_ignore_file(path: str, size: int = 0, max_file_size_kb: int = 512) -> bool:
-    """Return True if a file should be excluded from indexing."""
+    """Return True if a file is sensitive, ignored, binary, or oversized."""
+    sensitive, _ = is_sensitive_file(path)
+    if sensitive:
+        return True
+
     file_path = Path(path)
     if any(part in DEFAULT_IGNORED_DIRS for part in file_path.parts[:-1]):
         return True
@@ -138,6 +143,11 @@ def should_ignore_file(path: str, size: int = 0, max_file_size_kb: int = 512) ->
         return True
 
     return False
+
+
+def count_sensitive_exclusions(paths: list[str]) -> int:
+    """Count how many candidate paths are excluded by the sensitive-file policy."""
+    return sum(1 for p in paths if is_sensitive_file(p)[0])
 
 
 def _is_text_content(raw_bytes: bytes) -> bool:

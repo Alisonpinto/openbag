@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
@@ -45,6 +46,8 @@ class ChromaVectorStore:
         else:
             target_dir = (persist_dir or get_settings().vector_db_dir).resolve()
             target_dir.mkdir(parents=True, exist_ok=True)
+            if os.name == "posix":
+                os.chmod(target_dir, 0o700)
             self._client = chromadb.PersistentClient(path=str(target_dir))
             self.persist_dir = target_dir
 

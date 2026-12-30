@@ -9,6 +9,7 @@ from typing import Protocol
 import httpx
 
 from openbag.config import get_settings
+from openbag.security import redact_secrets
 
 
 class LLMError(RuntimeError):
@@ -72,7 +73,7 @@ class OllamaClient:
             ) from exc
         except httpx.HTTPStatusError as exc:
             raise LLMError(
-                f"Ollama HTTP {exc.response.status_code} error: {exc.response.text}"
+                f"Ollama HTTP {exc.response.status_code} error: {redact_secrets(exc.response.text)}"
             ) from exc
         except ValueError as exc:
             raise LLMError("Received invalid JSON response from Ollama `/api/tags`.") from exc
@@ -163,7 +164,7 @@ class OllamaClient:
                     self._missing_model_message(self.model, installed_models=installed)
                 ) from exc
             raise LLMError(
-                f"Ollama HTTP {exc.response.status_code} error: {exc.response.text}"
+                f"Ollama HTTP {exc.response.status_code} error: {redact_secrets(exc.response.text)}"
             ) from exc
         except ValueError as exc:
             raise LLMError("Received invalid JSON response from Ollama.") from exc
@@ -258,10 +259,12 @@ class OllamaClient:
             ) from exc
         except httpx.HTTPStatusError as exc:
             raise LLMError(
-                f"Ollama HTTP {exc.response.status_code} error: {exc.response.text}"
+                f"Ollama HTTP {exc.response.status_code} error: {redact_secrets(exc.response.text)}"
             ) from exc
         except httpx.HTTPError as exc:
-            raise LLMError(f"Connection interrupted while streaming from Ollama: {exc}") from exc
+            raise LLMError(
+                f"Connection interrupted while streaming from Ollama: {redact_secrets(str(exc))}"
+            ) from exc
         finally:
             if should_close:
                 client.close()

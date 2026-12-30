@@ -53,6 +53,7 @@ from openbag.repository import (
     load_github_repository_files,
     load_local_repository_files,
 )
+from openbag.repository.loader import count_sensitive_exclusions
 
 console = Console()
 
@@ -129,6 +130,9 @@ def _render_repository_summary(
         table.add_row("URL / Remote", metadata.url)
     table.add_row("Files Discovered", str(len(files)))
     table.add_row("Files Processed", str(len(loaded_files)))
+    sensitive_skipped = count_sensitive_exclusions([f.path for f in files])
+    if sensitive_skipped > 0:
+        table.add_row("Sensitive Files Excluded", str(sensitive_skipped))
     table.add_row("Chunks Generated", str(len(chunks)))
     if index_result is not None:
         table.add_row(
