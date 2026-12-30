@@ -144,3 +144,41 @@ def list_local_git_files(path: Path) -> list[RepositoryFile]:
         files.append(RepositoryFile(path=rel_path, size=size))
 
     return files
+
+
+def search_github_repositories(
+    languages: list[str] | None = None,
+    limit: int = 5,
+    client: Github | None = None,
+) -> list[RepositoryMetadata]:
+    """Search public GitHub repositories with good-first-issues matching languages."""
+    gh = client or create_github_client()
+    query_parts = ["good-first-issues:>0", "archived:false"]
+    if languages:
+        query_parts.append(f"language:{languages[0]}")
+    query = " ".join(query_parts)
+
+    try:
+        results = gh.search_repositories(query=query, sort="stars", order="desc")
+        repos: list[RepositoryMetadata] = []
+        for repo in results:
+            repos.append(
+                RepositoryMetadata(
+                    full_name=repo.full_name,
+                    description=repo.description or "",
+                    default_branch=repo.default_branch or "main",
+                    language=repo.language,
+                    stars=repo.stargazers_count,
+                    open_issues_count=repo.open_issues_count,
+                    url=repo.html_url,
+                    is_local=False,
+                    github_slug=repo.full_name,
+                )
+            )
+            if len(repos) >= limit:
+                break
+        return repos
+    except GithubException as exc:
+        raise translate_github_exception(exc, f"search:{query}") from exc
+    except Exception as exc:
+        raise GitHubServiceError(f"GitHub search failed: {exc}") from exc

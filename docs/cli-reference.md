@@ -15,6 +15,7 @@
 | `openbag issues` | Fetch and classify open GitHub issues (`--repo`, `--limit`, `--level`, `--model`). |
 | `openbag explain-issue <number>` | Generate detailed, grounded issue guidance: explanation, relevant files, symbols, skills, implementation plan, and test suggestions (`--repo`, `--model`, `--format`, `--output`, `--ai/--no-ai`). |
 | `openbag recommend` | Rank open GitHub issues matched to your developer profile (`--repo`, `--limit`, `--level`, `--min-score`, `--language`, `--experience`, `--model`). |
+| `openbag start-contributing` | Run the end-to-end contribution discovery and interactive issue exploration workflow (`--limit`, `--level`, `--language`, `--experience`, `--repo`, `--model`, `--ai/--no-ai`, `--interactive/--non-interactive`). |
 
 ## Environment Variables
 
@@ -58,3 +59,4 @@ Running `openbag` with no arguments launches the interactive welcome interface:
 9. **Architecture Mapping**: `openbag architecture` runs static analysis by default (Ollama is optional via `--index`) and supports `--depth`, `--format terminal|markdown|mermaid`, `--output`, and `--max-nodes`. Internal import relationship extraction supports Python (including relative imports, excluding stdlib/external packages) and relative JS/TS imports; unsupported languages are noted in the Limitations section.
 10. **Contributor Onboarding**: `openbag onboard` reuses architecture and technology detection to recommend only files that actually exist in the repository, distinguishing `documented` commands (from README/CONTRIBUTING/`package.json`/`Makefile`) from `suggested` commands (inferred from manifests). Ollama is optional (`--ai`), and missing README, CONTRIBUTING, or test suites are reported under Limitations.
 11. **Detailed Issue Guidance**: `openbag explain-issue <number>` combines `IssueClassifier`, RAG retrieval, and Tree-sitter/AST symbol extraction to produce beginner-friendly issue explanations, verified file/symbol references, required/helpful skills, implementation steps, and test suggestions. Works offline with `--no-ai` or when Ollama is unavailable.
+12. **Start Contributing Workflow**: `openbag start-contributing` loads `DeveloperProfile`, discovers candidate repositories (explicit `--repo`, local Git remote, or public GitHub search), filters out PRs/closed/duplicate issues, ranks matches with `RecommendationEngine`, and lets you interactively explore `[d]etails`, `[f]iles`, `[p]lan`, and `[t]ests` via `IssueGuidanceGenerator`. Use `--non-interactive` for scripts/CI and `--no-ai` for offline heuristic mode.

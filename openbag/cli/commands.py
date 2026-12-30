@@ -30,6 +30,8 @@ from openbag.github import (
 )
 from openbag.intelligence import (
     ArchitectureReport,
+    ContributionOpportunity,
+    ContributionWorkflow,
     FileReference,
     IssueClassifier,
     IssueGuidance,
@@ -1107,6 +1109,192 @@ def onboard_command(
         console.print(rendered)
 
 
+def _render_opportunities_table(opportunities: list[ContributionOpportunity]) -> None:
+    table = Table(
+        title="OpenBag Contribution Discovery",
+        show_header=True,
+        header_style="bold cyan",
+    )
+    table.add_column("#", style="bold", width=4)
+    table.add_column("Repository")
+    table.add_column("Issue")
+    table.add_column("Difficulty")
+    table.add_column("Score", justify="right")
+    table.add_column("Matched Skills")
+
+    for idx, opp in enumerate(opportunities, start=1):
+        skills = ", ".join(opp.matched_skills) or "General fit"
+        table.add_row(
+            str(idx),
+            opp.repo_slug,
+            f"#{opp.issue_number} {opp.title}",
+            opp.difficulty.value.capitalize(),
+            f"{int(opp.match_score * 100)}%",
+            skills,
+        )
+    console.print(table)
+
+
+def _explore_opportunities_interactively(
+    workflow: ContributionWorkflow,
+    opportunities: list[ContributionOpportunity],
+    repo_paths: dict[str, Path | None],
+    use_llm: bool,
+) -> None:
+    """Allow interactive selection and exploration of ranked contribution opportunities."""
+    while True:
+        try:
+            choice = console.input(
+                "\n[bold cyan]Select an issue to explore (1-"
+                f"{len(opportunities)}, or 'q' to quit):[/bold cyan] "
+            ).strip()
+        except (EOFError, KeyboardInterrupt):
+            console.print("[dim]Exiting contribution discovery.[/dim]")
+            return
+
+        if choice.lower() in {"q", "quit", "exit", ""}:
+            return
+        if not choice.isdigit() or not (1 <= int(choice) <= len(opportunities)):
+            console.print(
+                f"[yellow]Invalid selection '{choice}'. "
+                f"Enter 1-{len(opportunities)} or 'q'.[/yellow]"
+            )
+            continue
+
+        selected = opportunities[int(choice) - 1]
+        local_path = repo_paths.get(selected.repo_slug.lower())
+        try:
+            guidance = workflow.explain_opportunity(
+                selected,
+                local_path=local_path,
+                use_llm=use_llm,
+            )
+        except GitHubServiceError as exc:
+            _render_error("Issue Retrieval Error", str(exc))
+            continue
+
+        _render_issue_guidance_terminal(guidance, selected.repo_slug)
+
+        while True:
+            try:
+                action = (
+                    console.input(
+                        "\n[dim]Actions: [d]etails  [f]iles  [p]lan  "
+                        "[t]ests  [b]ack  [q]uit:[/dim] "
+                    )
+                    .strip()
+                    .lower()
+                )
+            except (EOFError, KeyboardInterrupt):
+                return
+
+            if action in {"q", "quit"}:
+                return
+            if action in {"b", "back", ""}:
+                _render_opportunities_table(opportunities)
+                break
+            if action in {"d", "details"}:
+                _render_issue_guidance_terminal(guidance, selected.repo_slug)
+            elif action in {"f", "files"}:
+                if guidance.relevant_files:
+                    for rf in guidance.relevant_files:
+                        console.print(f"  • [bold]{rf.path}[/bold] — {rf.reason}")
+                else:
+                    console.print("[yellow]No relevant files identified.[/yellow]")
+            elif action in {"p", "plan"}:
+                for step in guidance.implementation_plan:
+                    tgt = f" (`{step.target}`)" if step.target else ""
+                    console.print(f"  {step.step_number}. {step.action}{tgt}")
+            elif action in {"t", "tests"}:
+                for ts in guidance.test_suggestions:
+                    console.print(f"  • [{ts.category}] {ts.target_file}: {ts.description}")
+            else:
+                console.print("[yellow]Unknown action. Use d, f, p, t, b, or q.[/yellow]")
+
+
+def start_contributing_command(
+    limit: Annotated[
+        int,
+        typer.Option("--limit", "-n", min=1, max=20, help="Maximum recommendations to display."),
+    ] = 5,
+    level: Annotated[
+        DifficultyLevel | None,
+        typer.Option("--level", "-l", help="Filter issues by estimated difficulty."),
+    ] = None,
+    language: Annotated[
+        list[str] | None,
+        typer.Option("--language", help="Filter or override developer languages (repeatable)."),
+    ] = None,
+    experience: Annotated[
+        DifficultyLevel | None,
+        typer.Option("--experience", "-e", help="Override developer experience level."),
+    ] = None,
+    repo: Annotated[
+        list[str] | None,
+        typer.Option("--repo", "-r", help="Target local path or GitHub repo (repeatable)."),
+    ] = None,
+    model: Annotated[
+        str | None,
+        typer.Option("--model", "-m", help="Override the configured Ollama model name."),
+    ] = None,
+    ai: Annotated[
+        bool,
+        typer.Option("--ai/--no-ai", help="Use Ollama for classification and issue guidance."),
+    ] = True,
+    interactive: Annotated[
+        bool,
+        typer.Option(
+            "--interactive/--non-interactive",
+            help="Prompt to explore individual recommendations interactively.",
+        ),
+    ] = True,
+) -> None:
+    """Discover suitable repositories and open issues matched to your skills."""
+    workflow = ContributionWorkflow(llm=OllamaClient(model=model))
+    result = workflow.run(
+        repo_targets=repo,
+        languages=language,
+        experience=experience,
+        level=level,
+        limit=limit,
+        use_llm=ai,
+    )
+
+    ps = result.profile_summary
+    console.print(
+        Panel(
+            f"[bold]Experience:[/bold] {ps.experience.value}  |  "
+            f"[bold]Languages:[/bold] {', '.join(ps.languages) or 'Not configured'}  |  "
+            f"[bold]Knowledge:[/bold] {', '.join(ps.knowledge) or 'Not configured'}",
+            title="Developer Profile",
+            border_style="cyan",
+        )
+    )
+
+    for warn in result.warnings:
+        console.print(f"[yellow]Note:[/yellow] {warn}")
+
+    if not result.opportunities:
+        console.print(
+            Panel(
+                "No matching open contribution opportunities were found.\n"
+                "Try specifying `--repo owner/repo` or broadening `--level` / `--language`.",
+                title="No Opportunities Found",
+                border_style="yellow",
+            )
+        )
+        return
+
+    _render_opportunities_table(result.opportunities)
+    console.print(
+        "[dim]Note: Match scores are heuristic estimates, not guarantees of suitability.[/dim]"
+    )
+
+    if interactive:
+        repo_paths = {cand.slug.lower(): cand.local_path for cand in result.repositories}
+        _explore_opportunities_interactively(workflow, result.opportunities, repo_paths, ai)
+
+
 def register_commands(app: typer.Typer) -> None:
     """Register all OpenBag subcommands on the root Typer application."""
     app.command(name="version")(version_command)
@@ -1115,6 +1303,7 @@ def register_commands(app: typer.Typer) -> None:
     app.command(name="architecture")(architecture_command)
     app.command(name="technologies")(technologies_command)
     app.command(name="onboard")(onboard_command)
+    app.command(name="start-contributing")(start_contributing_command)
     app.command(name="ask")(ask_command)
     app.command(name="explain-symbol")(explain_symbol_command)
     app.command(name="issues")(issues_command)

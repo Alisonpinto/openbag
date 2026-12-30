@@ -42,6 +42,23 @@ OpenBag combines local-first Retrieval-Augmented Generation (RAG), Tree-sitter s
 - **Repository Architecture Maps**: `openbag architecture [target]` builds a static directory tree, detects entry points and important modules, maps internal Python and JS/TS import relationships, integrates Issue #5 technology detection, and exports terminal, Markdown, or Mermaid (`--format mermaid --output architecture.mmd`) reports without requiring Ollama or executing repository code.
 - **Contributor Onboarding**: `openbag onboard [target]` generates a newcomer guide covering project overview, structure, key files, documented vs. suggested setup/run/test commands, prioritized reading order, and starter contribution steps (`--format terminal|markdown`, `--output ONBOARDING.md`, optional `--ai` with Ollama).
 - **Detailed Issue Guidance**: `openbag explain-issue <number>` explains a GitHub issue in simple language, identifies verified relevant files and AST/Tree-sitter symbols, lists required vs. helpful skills, proposes a step-by-step implementation plan, and suggests tests grounded in existing test files (`--repo`, `--model`, `--format terminal|markdown`, `--output`, `--no-ai`).
+- **Start Contributing Workflow**: `openbag start-contributing` orchestrates developer profile loading, repository discovery, open-issue filtering, suitability ranking, and interactive issue exploration (`--limit`, `--level`, `--language`, `--experience`, `--repo`, `--no-ai`, `--non-interactive`).
+
+### Example: Contribution Discovery Session
+
+```text
+$ openbag start-contributing --language python --level beginner --no-ai
+╭────────────────────────── Developer Profile ──────────────────────────╮
+│ Experience: beginner  |  Languages: Python  |  Knowledge: git, linux  │
+╰───────────────────────────────────────────────────────────────────────╯
+       OpenBag Contribution Discovery
+┏━━━┳━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━┳━━━━━━━┳━━━━━━━━━━━━━━━┓
+┃ # ┃ Repository   ┃ Issue                ┃ Difficulty ┃ Score ┃ Matched       ┃
+┡━━━╇━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━╇━━━━━━━╇━━━━━━━━━━━━━━━┩
+│ 1 │ owner/repo   │ #42 Improve CLI help │ Beginner   │   75% │ Python        │
+└───┴──────────────┴──────────────────────┴────────────┴───────┴───────────────┘
+Select an issue to explore (1-1, or 'q' to quit): 1
+```
 
 ## Installation
 
@@ -110,6 +127,11 @@ openbag issues --level beginner
 openbag explain-issue 42
 openbag explain-issue 42 --repo owner/repo
 openbag explain-issue 42 --format markdown --output issue-guide.md
+
+# Run the end-to-end contribution discovery workflow
+openbag start-contributing
+openbag start-contributing --limit 10 --level beginner --language python
+openbag start-contributing --repo owner/repo --no-ai
 
 # Get personalised issue recommendations
 openbag recommend --language python --experience beginner
