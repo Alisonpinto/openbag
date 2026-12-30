@@ -6,6 +6,7 @@
 |---|---|
 | `openbag version` / `--version` | Show the installed OpenBag version. |
 | `openbag config` | Display active configuration with secrets masked. |
+| `openbag setup` | Run the guided first-time setup wizard (`--check`, `--non-interactive`). |
 | `openbag analyse <target>` | Inspect a local Git repo or GitHub URL, parse files, chunk code, and index into ChromaDB (`--no-index` to skip indexing). |
 | `openbag architecture [target]` | Generate directory tree, entry points, important modules, internal relationships, and Mermaid/Markdown architecture maps (`--depth`, `--format`, `--output`, `--max-nodes`, `--index/--no-index`). |
 | `openbag technologies [target]` | Detect languages, frameworks, dependencies, package managers, and build tools without executing repository code. |
@@ -69,3 +70,4 @@ Supported inputs:
 12. **Start Contributing Workflow**: `openbag start-contributing` loads `DeveloperProfile`, discovers candidate repositories (explicit `--repo`, local Git remote, or public GitHub search), filters out PRs/closed/duplicate issues, ranks matches with `RecommendationEngine`, and lets you interactively explore `[d]etails`, `[f]iles`, `[p]lan`, and `[t]ests` via `IssueGuidanceGenerator`. Use `--non-interactive` for scripts/CI and `--no-ai` for offline heuristic mode.
 13. **Personalised Recommendations**: `RecommendationEngine` evaluates skill overlap, experience compatibility, preferred language match, and estimated complexity, automatically excluding clearly unsuitable issues (unless explicitly filtered with `--level`) and explaining positive and negative scoring factors.
 14. **Interactive Autocomplete**: Powered by `prompt_toolkit` (`OpenBagCompleter` and `CommandHistory`) for cross-platform `Tab` completion and `↑`/`↓` history on Linux and Windows terminals, falling back cleanly to standard input when stdin is not a TTY.
+15. **Setup Wizard**: `openbag setup` stores user preferences and optional `OPENBAG_GITHUB_TOKEN` outside repositories in `~/.config/openbag/config.env` (`OPENBAG_CONFIG_FILE` overrides the path) using atomic writes and `0600` permissions on Unix. Existing `.env` and `OPENBAG_*` environment variables remain supported and take precedence.
