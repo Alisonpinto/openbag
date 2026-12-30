@@ -40,7 +40,8 @@ def test_render_welcome_responsive_and_offline_status(tmp_path: Path) -> None:
 
     assert "OPENBAG" in narrow_out
     assert "connected" in narrow_out
-    assert "/help commands" in narrow_out
+    assert "Tab complete" in narrow_out
+    assert "/help" in narrow_out
 
 
 def test_handle_interactive_input_commands_model_and_exit(monkeypatch) -> None:

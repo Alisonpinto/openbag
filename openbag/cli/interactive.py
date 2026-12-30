@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import shlex
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import click
 import typer
+from prompt_toolkit import PromptSession
+from prompt_toolkit.formatted_text import HTML
+from prompt_toolkit.styles import Style as PromptStyle
 from rich.console import Console
 from rich.panel import Panel
 from rich.rule import Rule
@@ -16,6 +20,13 @@ from rich.table import Table
 from rich.text import Text
 
 from openbag import __version__
+from openbag.cli.completer import (
+    COMMAND_SPEC_MAP,
+    SLASH_COMMANDS,
+    CommandHistory,
+    OpenBagCompleter,
+    suggest_similar_commands,
+)
 from openbag.cli.streaming import render_streaming_answer
 from openbag.config import get_settings
 from openbag.github import GitHubServiceError, load_local_git_repository
@@ -30,34 +41,8 @@ _ACCENT = "#d97757"
 _TEXT_PRIMARY = "#e5e7eb"
 _TEXT_MUTED = "#9ca3af"
 
-_KNOWN_SUBCOMMANDS = frozenset(
-    {
-        "version",
-        "config",
-        "analyse",
-        "architecture",
-        "technologies",
-        "onboard",
-        "start-contributing",
-        "ask",
-        "explain-symbol",
-        "issues",
-        "explain-issue",
-        "recommend",
-    }
-)
-_MODEL_AWARE_SUBCOMMANDS = frozenset(
-    {
-        "architecture",
-        "onboard",
-        "start-contributing",
-        "ask",
-        "explain-symbol",
-        "issues",
-        "explain-issue",
-        "recommend",
-    }
-)
+_KNOWN_SUBCOMMANDS = frozenset(spec.name for spec in SLASH_COMMANDS if spec.is_cli_subcommand)
+_MODEL_AWARE_SUBCOMMANDS = frozenset(spec.name for spec in SLASH_COMMANDS if spec.uses_active_model)
 
 
 @dataclass
@@ -66,6 +51,7 @@ class InteractiveState:
 
     model: str
     conversation: ConversationManager = field(default_factory=ConversationManager)
+    command_history: CommandHistory = field(default_factory=CommandHistory)
 
 
 _WORDMARK_LINES = (
@@ -186,9 +172,9 @@ def render_welcome(
     console.print(Rule(style=_BORDER_MUTED), width=width)
 
     shortcuts = (
-        "Enter submit · /help commands · /analyse index · /issues · /clear redraw · Ctrl+C exit"
+        "Enter submit · Tab complete · ↑↓ history · /help · /clear · Ctrl+C exit"
         if width >= 78
-        else "/help commands · /analyse · /clear · Ctrl+C exit"
+        else "Tab complete · /help · /clear · Ctrl+C exit"
     )
     console.print(f"  [{_TEXT_MUTED}]{shortcuts}[/{_TEXT_MUTED}]")
     console.print()
@@ -200,19 +186,8 @@ def _render_interactive_help(console: Console) -> None:
     table.add_column("Input", style=f"bold {_TEXT_PRIMARY}")
     table.add_column("Action", style=_TEXT_MUTED)
     table.add_row("<question>", "Ask a natural-language question about the current repository")
-    table.add_row("/analyse [target]", "Analyse and index a local path or GitHub URL")
-    table.add_row("/architecture [target]", "Summarize repository architecture and modules")
-    table.add_row("/technologies [target]", "Detect languages, frameworks, and dependencies")
-    table.add_row("/onboard [target]", "Generate a new contributor onboarding guide")
-    table.add_row("/start-contributing", "Run the end-to-end contribution discovery workflow")
-    table.add_row("/issues [--level ...]", "List and classify open GitHub issues")
-    table.add_row("/explain-issue <num>", "Explain a specific GitHub issue")
-    table.add_row("/recommend", "Get personalised issue recommendations")
-    table.add_row("/model [name]", "Show or switch the active Ollama model")
-    table.add_row("/retry", "Retry connection to the Ollama server")
-    table.add_row("/config", "Show active OpenBag configuration")
-    table.add_row("/clear", "Clear conversation history and redraw the welcome header")
-    table.add_row("/exit", "Exit OpenBag")
+    for spec in SLASH_COMMANDS:
+        table.add_row(spec.usage, spec.description)
     console.print(table)
 
 
@@ -380,6 +355,18 @@ def handle_interactive_input(
         _handle_model_command(console, active_state, tokens[1:])
         return True
 
+    if tokens and stripped.startswith("/") and tokens[0] not in COMMAND_SPEC_MAP:
+        unknown = f"/{tokens[0]}"
+        console.print(f"[red]Unknown command:[/red] {unknown}")
+        suggestions = suggest_similar_commands(tokens[0])
+        if len(suggestions) == 1:
+            console.print(f"[{_TEXT_MUTED}]Did you mean {suggestions[0]}?[/{_TEXT_MUTED}]")
+        elif len(suggestions) > 1:
+            console.print(
+                f"[{_TEXT_MUTED}]Did you mean one of: {', '.join(suggestions)}?[/{_TEXT_MUTED}]"
+            )
+        return True
+
     if tokens and (stripped.startswith("/") or tokens[0] in _KNOWN_SUBCOMMANDS):
         if tokens[0] in _MODEL_AWARE_SUBCOMMANDS and "--model" not in tokens and "-m" not in tokens:
             tokens = [*tokens, "--model", active_state.model]
@@ -400,6 +387,26 @@ def handle_interactive_input(
     return True
 
 
+def _build_prompt_session(history: CommandHistory) -> PromptSession[str]:
+    """Create a cross-platform prompt_toolkit session with Tab completion and history."""
+    style = PromptStyle.from_dict(
+        {
+            "prompt": f"bold {_ACCENT}",
+            "completion-menu.completion": "bg:#262629 #e5e7eb",
+            "completion-menu.completion.current": f"bg:{_ACCENT} #1c1c1e bold",
+            "completion-menu.meta.completion": "bg:#262629 #9ca3af",
+            "completion-menu.meta.completion.current": f"bg:{_ACCENT} #1c1c1e",
+        }
+    )
+    return PromptSession(
+        completer=OpenBagCompleter(),
+        history=history,
+        complete_while_typing=False,
+        reserve_space_for_menu=6,
+        style=style,
+    )
+
+
 def run_interactive_shell(
     console: Console,
     app: typer.Typer,
@@ -411,9 +418,16 @@ def run_interactive_shell(
     def _invoke_cli(args: list[str]) -> None:
         app(args, prog_name="openbag", standalone_mode=False)
 
+    use_tty_prompt = sys.stdin.isatty() and sys.stdout.isatty()
+    session = _build_prompt_session(state.command_history) if use_tty_prompt else None
+
     while True:
         try:
-            raw = console.input(f"  [bold {_ACCENT}]❯[/bold {_ACCENT}] ")
+            if session is not None:
+                raw = session.prompt(HTML("  <prompt>❯</prompt> "))
+            else:
+                raw = console.input(f"  [bold {_ACCENT}]❯[/bold {_ACCENT}] ")
+                state.command_history.store_string(raw)
         except (EOFError, KeyboardInterrupt):
             console.print(f"\n[{_TEXT_MUTED}]Goodbye.[/{_TEXT_MUTED}]")
             break

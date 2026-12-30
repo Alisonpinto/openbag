@@ -37,7 +37,14 @@ All environment variables use the `OPENBAG_` prefix and can be placed in `.env`:
 
 ## Interactive Shell Commands
 
-Running `openbag` with no arguments launches the interactive welcome interface:
+Running `openbag` with no arguments launches the interactive welcome interface with `Tab` autocomplete and `↑`/`↓` command history:
+
+- **Tab Autocomplete**: Press `Tab` on an empty prompt or partial `/cmd` to see matching commands with descriptions; press `Tab` after `/model `, `/analyse `, `/architecture `, `/issues `, `/recommend `, or `/start-contributing ` for model, path, and option suggestions.
+- **Command History**: Use `↑`/`↓` arrows to cycle through previous commands in the session (ignoring empty lines and consecutive duplicates) while preserving any partially typed draft. `/clear` clears conversation history without erasing command history.
+- **Typo Suggestions**: Unknown slash commands (e.g. `/architecure`) display closest matching commands instead of running an unrelated action.
+- **Shortcuts**: `Enter` submit · `Tab` autocomplete · `↑`/`↓` command history · `Ctrl+C` / `Ctrl+D` exit.
+
+Supported inputs:
 
 - `<question>`: Ask a natural-language question about the current indexed repository.
 - `/model [name]`: Show installed Ollama models or switch the active model for the session.
@@ -61,3 +68,4 @@ Running `openbag` with no arguments launches the interactive welcome interface:
 11. **Detailed Issue Guidance**: `openbag explain-issue <number>` combines `IssueClassifier`, RAG retrieval, and Tree-sitter/AST symbol extraction to produce beginner-friendly issue explanations, verified file/symbol references, required/helpful skills, implementation steps, and test suggestions. Works offline with `--no-ai` or when Ollama is unavailable.
 12. **Start Contributing Workflow**: `openbag start-contributing` loads `DeveloperProfile`, discovers candidate repositories (explicit `--repo`, local Git remote, or public GitHub search), filters out PRs/closed/duplicate issues, ranks matches with `RecommendationEngine`, and lets you interactively explore `[d]etails`, `[f]iles`, `[p]lan`, and `[t]ests` via `IssueGuidanceGenerator`. Use `--non-interactive` for scripts/CI and `--no-ai` for offline heuristic mode.
 13. **Personalised Recommendations**: `RecommendationEngine` evaluates skill overlap, experience compatibility, preferred language match, and estimated complexity, automatically excluding clearly unsuitable issues (unless explicitly filtered with `--level`) and explaining positive and negative scoring factors.
+14. **Interactive Autocomplete**: Powered by `prompt_toolkit` (`OpenBagCompleter` and `CommandHistory`) for cross-platform `Tab` completion and `↑`/`↓` history on Linux and Windows terminals, falling back cleanly to standard input when stdin is not a TTY.
