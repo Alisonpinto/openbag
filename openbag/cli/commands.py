@@ -929,7 +929,7 @@ def recommend_command(
 
     classifier = IssueClassifier(llm=OllamaClient(model=model))
     analyses = classifier.classify_issues(slug, issues)
-    recommendations = RecommendationEngine(profile=profile).recommend(
+    rec_result = RecommendationEngine(profile=profile).recommend_with_summary(
         analyses,
         profile=profile,
         level=level,
@@ -937,11 +937,13 @@ def recommend_command(
         limit=limit,
     )
 
-    if not recommendations:
+    if not rec_result.recommendations:
+        reason = rec_result.summary_message or f"No issues matched your filters for {slug}."
         console.print(
             Panel(
-                f"No issues matched your filters for [bold]{slug}[/bold].",
+                f"{reason}\nTry adjusting `--level`, `--min-score`, or `--language`.",
                 title="Recommendations",
+                border_style="yellow",
             )
         )
         return
@@ -951,15 +953,30 @@ def recommend_command(
         f"languages={', '.join(profile.languages) or 'any'}, "
         f"knowledge={', '.join(profile.knowledge) or 'any'}"
     )
-    for rec in recommendations:
+    for rec in rec_result.recommendations:
         matched = ", ".join(rec.matched_skills) or "General fit"
+        missing = ", ".join(rec.missing_skills) or "None"
         files = ", ".join(rec.relevant_files[:4]) or "Not yet mapped"
+        pos = (
+            "; ".join(rec.explanation.positive_factors)
+            if rec.explanation and rec.explanation.positive_factors
+            else "None"
+        )
+        neg = (
+            "; ".join(rec.explanation.negative_factors)
+            if rec.explanation and rec.explanation.negative_factors
+            else "None"
+        )
         body = (
             f"[bold]{rec.title}[/bold]\n\n"
             f"[bold cyan]Match Score:[/bold cyan] {int(rec.match_score * 100)}%  |  "
-            f"[bold cyan]Difficulty:[/bold cyan] {rec.difficulty.value.capitalize()}\n"
-            f"[bold cyan]Matched Skills:[/bold cyan] {matched}\n"
+            f"[bold cyan]Difficulty:[/bold cyan] {rec.difficulty.value.capitalize()} "
+            f"({rec.estimated_complexity} complexity)\n"
+            f"[bold cyan]Matched Skills:[/bold cyan] {matched}  |  "
+            f"[bold cyan]Unfamiliar Skills:[/bold cyan] {missing}\n"
             f"[bold cyan]Relevant Files:[/bold cyan] {files}\n"
+            f"[bold cyan]Positive Factors:[/bold cyan] {pos}\n"
+            f"[bold cyan]Negative Factors:[/bold cyan] {neg}\n"
             f"[bold cyan]Why Suitable:[/bold cyan] {rec.why_suitable}\n"
             f"[bold cyan]Starting Point:[/bold cyan] {rec.suggested_starting_point}\n"
             f"[bold cyan]URL:[/bold cyan] {rec.url}"
