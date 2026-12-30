@@ -152,10 +152,18 @@ See [docs/cli-reference.md](docs/cli-reference.md) for full command options.
 ## Development
 
 ```bash
-pytest -v
-ruff check .
-ruff format --check .
+# Run unit and mocked integration tests
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/pytest -m "not live" -v
+
+# Run only mocked integration tests
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/pytest -m "integration and not live" -v
+
+# Lint and format check
+.venv/bin/ruff check .
+.venv/bin/ruff format --check .
 ```
+
+See [docs/testing.md](docs/testing.md) for live Ollama/GitHub test instructions.
 
 ## License
 
