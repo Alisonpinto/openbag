@@ -28,7 +28,7 @@ from openbag.cli.completer import (
     suggest_similar_commands,
 )
 from openbag.cli.streaming import render_streaming_answer
-from openbag.config import get_settings
+from openbag.config import get_settings, is_setup_completed
 from openbag.github import GitHubServiceError, load_local_git_repository
 from openbag.intelligence import RepositoryAnalyzer
 from openbag.llm import LLMError, OllamaClient
@@ -163,6 +163,11 @@ def render_welcome(
         console.print(
             f"  [{_TEXT_MUTED}]Tip: Ollama is offline — start with "
             f"[bold]ollama serve[/bold] and run [bold]/retry[/bold].[/{_TEXT_MUTED}]"
+        )
+    if not is_setup_completed():
+        console.print(
+            f"  [{_TEXT_MUTED}]Tip: First time using OpenBag? Run [bold]/setup[/bold] "
+            f"to configure your preferences.[/{_TEXT_MUTED}]"
         )
     console.print(Rule(style=_BORDER_MUTED), width=width)
     console.print(

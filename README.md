@@ -45,6 +45,7 @@ OpenBag combines local-first Retrieval-Augmented Generation (RAG), Tree-sitter s
 - **Start Contributing Workflow**: `openbag start-contributing` orchestrates developer profile loading, repository discovery, open-issue filtering, suitability ranking, and interactive issue exploration (`--limit`, `--level`, `--language`, `--experience`, `--repo`, `--no-ai`, `--non-interactive`).
 - **Personalised Issue Recommendations**: `openbag recommend` and `start-contributing` score issues across skill overlap, experience compatibility, preferred programming languages, and complexity, surfacing matched/unfamiliar skills, positive/negative factors, and filtering out clearly unsuitable issues.
 - **Interactive Autocomplete & Command History**: In the `openbag` interactive shell, press `Tab` to autocomplete slash commands (`/analyse`, `/architecture`, `/start-contributing`, etc.) and arguments (local paths, installed Ollama models, CLI flags), use `↑`/`↓` arrows to navigate session command history while preserving your draft input, and get typo suggestions (`Did you mean /architecture?`) for unknown commands.
+- **Interactive Setup Wizard**: `openbag setup` (or `/setup` in the interactive shell) checks Python, Git, dependencies, Ollama, embedding cache, and GitHub authentication, guides you through preferences safely without ever auto-downloading models, and saves configuration atomically to `~/.config/openbag/config.env` (`0600` permissions on Unix). Use `--check` or `--non-interactive` for read-only diagnostics.
 
 ### Example: Contribution Discovery Session
 
@@ -74,7 +75,14 @@ pip install -e ".[dev]"
 
 ## Configuration
 
-Copy `.env.example` to `.env` and adjust as needed:
+Run the interactive setup wizard (saves preferences safely outside repositories to `~/.config/openbag/config.env`):
+
+```bash
+openbag setup
+openbag setup --check
+```
+
+Or copy `.env.example` to `.env` and adjust as needed:
 
 ```bash
 cp .env.example .env

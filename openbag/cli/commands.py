@@ -14,6 +14,7 @@ from rich.panel import Panel
 from rich.table import Table
 
 from openbag import __version__
+from openbag.cli.setup import run_setup_wizard
 from openbag.cli.streaming import render_streaming_answer
 from openbag.config import DeveloperProfile, DifficultyLevel, get_settings
 from openbag.github import (
@@ -1312,10 +1313,37 @@ def start_contributing_command(
         _explore_opportunities_interactively(workflow, result.opportunities, repo_paths, ai)
 
 
+def setup_command(
+    check: Annotated[
+        bool,
+        typer.Option(
+            "--check",
+            help="Inspect environment and dependencies without changing configuration.",
+        ),
+    ] = False,
+    non_interactive: Annotated[
+        bool,
+        typer.Option(
+            "--non-interactive",
+            help="Run environment checks and report status without prompting.",
+        ),
+    ] = False,
+) -> None:
+    """Run the guided first-time setup wizard or check environment readiness."""
+    ok = run_setup_wizard(
+        console=console,
+        check_only=check,
+        non_interactive=non_interactive,
+    )
+    if not ok:
+        raise typer.Exit(code=1)
+
+
 def register_commands(app: typer.Typer) -> None:
     """Register all OpenBag subcommands on the root Typer application."""
     app.command(name="version")(version_command)
     app.command(name="config")(config_command)
+    app.command(name="setup")(setup_command)
     app.command(name="analyse")(analyse_command)
     app.command(name="architecture")(architecture_command)
     app.command(name="technologies")(technologies_command)

@@ -111,6 +111,11 @@ SLASH_COMMANDS: tuple[SlashCommandSpec, ...] = (
         description="Show active OpenBag configuration",
     ),
     SlashCommandSpec(
+        name="setup",
+        usage="/setup [--check]",
+        description="Run the interactive first-time setup wizard",
+    ),
+    SlashCommandSpec(
         name="clear",
         usage="/clear",
         description="Clear conversation history and redraw the welcome header",
