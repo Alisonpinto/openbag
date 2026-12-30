@@ -38,6 +38,7 @@ OpenBag combines local-first Retrieval-Augmented Generation (RAG), Tree-sitter s
 - **Streaming & Interruption**: `openbag ask` and the interactive shell stream responses progressively as Ollama generates them (`--no-stream` disables streaming). Press `Ctrl+C` at any time to stop generation cleanly without losing partial output; if Ollama disconnects mid-stream, any text already generated is preserved above the error notice.
 - **Conversation History & Privacy**: The interactive shell retains recent Q&A turns in memory (`OPENBAG_MAX_HISTORY_PAIRS=6`, `OPENBAG_MAX_HISTORY_CHARS=6000`) so follow-up questions like *"Where is it defined?"* reuse prior context while still retrieving fresh repository chunks. History is never written to disk or sent outside your local Ollama server, and `/clear` resets conversation history without touching the ChromaDB index or settings.
 - **Grounded Answers & Citations**: OpenBag reranks retrieved chunks by semantic similarity, exact symbol/filename matches, and file diversity, formats explicit `path:start-end` citations from retrieved metadata, and flags any unverified citations (`[unverified]`). If the indexed repository lacks sufficient evidence for a question, OpenBag reports that clearly instead of guessing.
+- **Technology & Dependency Detection**: `openbag technologies [target]` inspects Python (`requirements*.txt`, `pyproject.toml`, `Pipfile`, `setup.cfg`, static `setup.py` AST), Node.js (`package.json`, `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`), and Java (`pom.xml`, `build.gradle`, `build.gradle.kts`) files without executing repository code. Malformed or unsupported manifests (e.g. `Cargo.toml`, `go.mod`) are reported gracefully without interrupting detection.
 
 ## Installation
 
@@ -80,6 +81,10 @@ openbag analyse https://github.com/owner/repository
 
 # Explain project architecture
 openbag architecture .
+
+# Detect languages, frameworks, dependencies, package managers, and build tools
+openbag technologies .
+openbag technologies https://github.com/owner/repository
 
 # Ask questions about the indexed codebase
 openbag ask "How is configuration loaded?"

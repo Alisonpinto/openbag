@@ -36,6 +36,7 @@ _KNOWN_SUBCOMMANDS = frozenset(
         "config",
         "analyse",
         "architecture",
+        "technologies",
         "ask",
         "explain-symbol",
         "issues",
@@ -197,6 +198,7 @@ def _render_interactive_help(console: Console) -> None:
     table.add_row("<question>", "Ask a natural-language question about the current repository")
     table.add_row("/analyse [target]", "Analyse and index a local path or GitHub URL")
     table.add_row("/architecture [target]", "Summarize repository architecture and modules")
+    table.add_row("/technologies [target]", "Detect languages, frameworks, and dependencies")
     table.add_row("/issues [--level ...]", "List and classify open GitHub issues")
     table.add_row("/explain-issue <num>", "Explain a specific GitHub issue")
     table.add_row("/recommend", "Get personalised issue recommendations")
