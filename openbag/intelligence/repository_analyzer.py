@@ -9,6 +9,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 
 from openbag.intelligence.architecture_mapper import ArchitectureMapper, ArchitectureReport
+from openbag.intelligence.onboarding import OnboardingGenerator, OnboardingGuide
 from openbag.intelligence.technology_detector import TechnologyDetector, TechnologySummary
 from openbag.llm import LLMError, LLMProvider, OllamaClient
 from openbag.rag import ConversationManager, RAGPipeline, build_verified_citations
@@ -255,3 +256,19 @@ class RepositoryAnalyzer:
             except LLMError:
                 pass
         return report
+
+    def generate_onboarding_guide(
+        self,
+        repo_name: str,
+        loaded_files: list[LoadedFile],
+        all_file_paths: list[str] | None = None,
+        use_llm: bool = False,
+    ) -> OnboardingGuide:
+        """Build a contributor onboarding guide grounded in repository evidence."""
+        return OnboardingGenerator().generate(
+            repo_name=repo_name,
+            loaded_files=loaded_files,
+            all_file_paths=all_file_paths,
+            llm=self.llm,
+            use_llm=use_llm,
+        )

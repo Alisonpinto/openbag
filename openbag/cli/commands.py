@@ -32,9 +32,11 @@ from openbag.intelligence import (
     ArchitectureReport,
     FileReference,
     IssueClassifier,
+    OnboardingGuide,
     RepositoryAnalyzer,
     TechnologySummary,
     format_markdown_report,
+    format_onboarding_markdown,
 )
 from openbag.llm import LLMError, OllamaClient
 from openbag.rag import IndexResult, RAGPipeline
@@ -850,6 +852,148 @@ def recommend_command(
         console.print(Panel(body, title=f"Issue #{rec.issue_number}", border_style="green"))
 
 
+class OnboardingFormat(str, Enum):
+    """Supported output formats for `openbag onboard`."""
+
+    TERMINAL = "terminal"
+    MARKDOWN = "markdown"
+
+
+def _render_onboarding_terminal(guide: OnboardingGuide) -> None:
+    """Render a contributor onboarding guide in the terminal with Rich."""
+    console.print(
+        Panel(
+            Markdown(guide.overview),
+            title=f"Contributor Onboarding — {guide.repo_name}",
+            border_style="cyan",
+        )
+    )
+    console.print(Panel(guide.structure_summary, title="Project Structure", border_style="blue"))
+    console.print(Panel(guide.directory_tree, title="Directory Tree", border_style="blue"))
+
+    if guide.important_files:
+        files_table = Table(title="Important Files", show_header=True, header_style="bold cyan")
+        files_table.add_column("Priority", width=8)
+        files_table.add_column("File", style="bold")
+        files_table.add_column("Purpose")
+        files_table.add_column("Why It Matters")
+        for item in guide.important_files:
+            files_table.add_row(f"P{item.priority}", item.path, item.purpose, item.why_it_matters)
+        console.print(files_table)
+
+    if guide.run_instructions:
+        run_table = Table(
+            title="How to Install and Run", show_header=True, header_style="bold cyan"
+        )
+        run_table.add_column("Category", style="bold")
+        run_table.add_column("Command")
+        run_table.add_column("Status")
+        run_table.add_column("Source")
+        for inst in guide.run_instructions:
+            run_table.add_row(inst.category, inst.command, inst.status, inst.source)
+        console.print(run_table)
+
+    if guide.testing_instructions:
+        test_table = Table(title="How to Run Tests", show_header=True, header_style="bold cyan")
+        test_table.add_column("Framework", style="bold")
+        test_table.add_column("Command")
+        test_table.add_column("Status")
+        test_table.add_column("Source")
+        for test in guide.testing_instructions:
+            test_table.add_row(test.framework, test.command, test.status, test.source)
+        console.print(test_table)
+
+    if guide.reading_order:
+        read_table = Table(
+            title="Recommended Reading Order", show_header=True, header_style="bold cyan"
+        )
+        read_table.add_column("#", width=4)
+        read_table.add_column("File", style="bold")
+        read_table.add_column("Reason")
+        for rec in guide.reading_order:
+            read_table.add_row(str(rec.order), rec.path, rec.reason)
+        console.print(read_table)
+
+    if guide.first_contribution_steps:
+        steps_text = "\n".join(f"• {step}" for step in guide.first_contribution_steps)
+        console.print(
+            Panel(steps_text, title="Suggested First Contribution Steps", border_style="green")
+        )
+
+    if guide.limitations:
+        for lim in guide.limitations:
+            console.print(f"[yellow]Note:[/yellow] {lim}")
+
+
+def onboard_command(
+    target: Annotated[
+        str,
+        typer.Argument(help="Local repository path or GitHub repository URL."),
+    ] = ".",
+    output_format: Annotated[
+        OnboardingFormat,
+        typer.Option("--format", "-f", help="Output format: terminal or markdown."),
+    ] = OnboardingFormat.TERMINAL,
+    output: Annotated[
+        Path | None,
+        typer.Option("--output", "-o", help="Write generated onboarding guide to a file."),
+    ] = None,
+    model: Annotated[
+        str | None,
+        typer.Option("--model", "-m", help="Override the configured Ollama model name."),
+    ] = None,
+    ai: Annotated[
+        bool,
+        typer.Option("--ai/--no-ai", help="Optionally enrich overview using Ollama if running."),
+    ] = False,
+) -> None:
+    """Generate a beginner-friendly contributor onboarding guide for a repository."""
+    try:
+        if _is_github_target(target):
+            metadata = fetch_github_repository(target)
+            raw_files = list_github_repository_files(target, ref=metadata.default_branch)
+            loaded_files = load_github_repository_files(target, ref=metadata.default_branch)
+        else:
+            local_path = Path(target)
+            if not local_path.exists():
+                raise GitHubServiceError(
+                    f"Target '{target}' is neither an existing local path "
+                    "nor a valid GitHub repository URL."
+                )
+            metadata = load_local_git_repository(local_path)
+            raw_files = list_local_git_files(local_path)
+            loaded_files = load_local_repository_files(local_path)
+    except GitHubServiceError as exc:
+        _render_error("Repository Error", str(exc))
+        raise typer.Exit(code=1) from exc
+
+    all_paths = [f.path for f in raw_files]
+    analyzer = RepositoryAnalyzer(llm=OllamaClient(model=model))
+    guide = analyzer.generate_onboarding_guide(
+        repo_name=metadata.full_name,
+        loaded_files=loaded_files,
+        all_file_paths=all_paths,
+        use_llm=ai,
+    )
+
+    rendered = format_onboarding_markdown(guide)
+    if output is not None:
+        try:
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_text(rendered, encoding="utf-8")
+            console.print(f"[green]Saved onboarding guide to {output}[/green]")
+        except OSError as exc:
+            _render_error("Output Error", f"Failed to write '{output}': {exc}")
+            raise typer.Exit(code=1) from exc
+        if output_format != OnboardingFormat.TERMINAL:
+            return
+
+    if output_format == OnboardingFormat.TERMINAL:
+        _render_onboarding_terminal(guide)
+    else:
+        console.print(rendered)
+
+
 def register_commands(app: typer.Typer) -> None:
     """Register all OpenBag subcommands on the root Typer application."""
     app.command(name="version")(version_command)
@@ -857,6 +1001,7 @@ def register_commands(app: typer.Typer) -> None:
     app.command(name="analyse")(analyse_command)
     app.command(name="architecture")(architecture_command)
     app.command(name="technologies")(technologies_command)
+    app.command(name="onboard")(onboard_command)
     app.command(name="ask")(ask_command)
     app.command(name="explain-symbol")(explain_symbol_command)
     app.command(name="issues")(issues_command)
