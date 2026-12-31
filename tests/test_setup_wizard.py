@@ -115,6 +115,7 @@ def test_guided_wizard_saves_preserves_existing_and_masks_token(
     test_console = Console(file=buf, width=100, force_terminal=False)
     ok = run_setup_wizard(
         console=test_console,
+        advanced=True,
         config_path=cfg_path,
         prompt_fn=lambda label, default: next(answers),
         secret_prompt_fn=fake_secret,
@@ -160,6 +161,7 @@ def test_wizard_github_failure_skip_cancel_and_write_error(monkeypatch, tmp_path
     buf2 = StringIO()
     ok_skip = run_setup_wizard(
         console=Console(file=buf2, width=90, force_terminal=False),
+        advanced=True,
         config_path=cfg_path,
         prompt_fn=lambda label, default: next(retry_answers),
         secret_prompt_fn=lambda _: "bad_tok",
@@ -177,6 +179,7 @@ def test_wizard_github_failure_skip_cancel_and_write_error(monkeypatch, tmp_path
     buf3 = StringIO()
     failed = run_setup_wizard(
         console=Console(file=buf3, width=90, force_terminal=False),
+        advanced=True,
         config_path=cfg_path,
         prompt_fn=lambda label, default: next(err_answers),
     )
@@ -294,7 +297,7 @@ def test_setup_ollama_offline_and_empty_models_fallback_to_manual(
 
     monkeypatch.setattr(httpx, "get", fail_get)
     buf1 = StringIO()
-    answers1 = iter(["skip", "skip", "skip", "codellama:7b", "skip", "skip", "skip", "y"])
+    answers1 = iter(["skip", "codellama:7b", "y"])
     ok1 = run_setup_wizard(
         console=Console(file=buf1, width=100, force_terminal=False),
         config_path=cfg_path,
@@ -314,7 +317,7 @@ def test_setup_ollama_offline_and_empty_models_fallback_to_manual(
 
     monkeypatch.setattr(httpx, "get", lambda url, timeout=2.0: EmptyResponse())
     buf2 = StringIO()
-    answers2 = iter(["skip", "skip", "skip", "mistral:latest", "skip", "skip", "skip", "y"])
+    answers2 = iter(["skip", "mistral:latest", "y"])
     ok2 = run_setup_wizard(
         console=Console(file=buf2, width=100, force_terminal=False),
         config_path=cfg_path,
@@ -323,3 +326,52 @@ def test_setup_ollama_offline_and_empty_models_fallback_to_manual(
     assert ok2 is True
     assert "No local Ollama models detected" in buf2.getvalue()
     assert "OPENBAG_OLLAMA_MODEL=mistral:latest" in cfg_path.read_text(encoding="utf-8")
+
+
+def test_setup_quick_mode_two_prompts_and_advanced_flag(monkeypatch, tmp_path: Path) -> None:
+    """Quick setup asks only 2 prompts; --advanced shows the full set of prompts."""
+    import httpx
+
+    cfg_path = tmp_path / "config.env"
+    monkeypatch.setenv("OPENBAG_CONFIG_FILE", str(cfg_path))
+    monkeypatch.delenv("OPENBAG_DEV_LANGUAGES", raising=False)
+    monkeypatch.delenv("OPENBAG_OLLAMA_MODEL", raising=False)
+    monkeypatch.setattr("openbag.cli.setup.OllamaClient.list_models", lambda self: [])
+    monkeypatch.setattr(
+        httpx,
+        "get",
+        lambda url, timeout=2.0: (_ for _ in ()).throw(httpx.ConnectError("offline")),
+    )
+
+    seen_prompts: list[str] = []
+    quick_answers = iter(["Python, Go", "llama3.2", "y"])
+
+    def record_prompt(label: str, default: str) -> str:
+        seen_prompts.append(label)
+        return next(quick_answers)
+
+    buf = StringIO()
+    ok = run_setup_wizard(
+        console=Console(file=buf, width=100, force_terminal=False),
+        config_path=cfg_path,
+        prompt_fn=record_prompt,
+    )
+    assert ok is True
+    out = buf.getvalue()
+    assert "openbag setup --advanced" in out
+    assert "recommend matching issues and repositories" in out
+    assert seen_prompts == [
+        "Preferred programming languages (comma-separated)",
+        "Default Ollama LLM model",
+        f"Save configuration to {cfg_path}? [Y/n]",
+    ]
+
+    # --advanced via CLI shows all 7 prompts
+    runner = CliRunner()
+    adv_res = runner.invoke(app, ["setup", "--advanced"], input="\n\n\n\n\n\n\ny\n")
+    assert adv_res.exit_code == 0
+    assert "Developer experience level" in adv_res.stdout
+    assert "Known skills & technologies" in adv_res.stdout
+    assert "Ollama endpoint URL" in adv_res.stdout
+    assert "Embedding model" in adv_res.stdout
+    assert "GitHub personal access token" in adv_res.stdout

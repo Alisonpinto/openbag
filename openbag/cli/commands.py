@@ -1332,12 +1332,23 @@ def setup_command(
             help="Run environment checks and report status without prompting.",
         ),
     ] = False,
+    advanced: Annotated[
+        bool,
+        typer.Option(
+            "--advanced",
+            help=(
+                "Show all setup prompts including experience, skills, Ollama endpoint, "
+                "embedding model, and GitHub token."
+            ),
+        ),
+    ] = False,
 ) -> None:
     """Run the guided first-time setup wizard or check environment readiness."""
     ok = run_setup_wizard(
         console=console,
         check_only=check,
         non_interactive=non_interactive,
+        advanced=advanced,
     )
     if not ok:
         raise typer.Exit(code=1)
