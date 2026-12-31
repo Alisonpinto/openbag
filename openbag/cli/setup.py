@@ -315,14 +315,20 @@ def _render_setup_summary(
 ) -> None:
     """Display the final setup completion summary and suggested next commands."""
     req_ok = all(p.status == CheckStatus.OK for p in report.required_packages)
+    emb_line = (
+        f"{_status_badge(report.embedding_model_check.status)} Embedding model "
+        f"({report.embedding_model_check.detail})"
+    )
+    if report.embedding_model_check.status != CheckStatus.OK:
+        emb_line += "\n  [dim]Will download automatically on first 'openbag analyse'[/dim]"
+
     lines = [
         f"{_status_badge(report.python_check.status)} Python environment",
         f"{_status_badge(report.git_check.status)} Git",
         f"{_status_badge(CheckStatus.OK if req_ok else CheckStatus.MISSING)} OpenBag dependencies",
         f"{_status_badge(report.ollama_service_check.status)} Ollama connection",
         f"{_status_badge(report.ollama_model_check.status)} LLM model",
-        f"{_status_badge(report.embedding_model_check.status)} Embedding model "
-        f"({report.embedding_model_check.detail})",
+        emb_line,
         "[green]✓[/green] Developer profile",
         f"{github_status}",
     ]
@@ -433,7 +439,7 @@ def run_setup_wizard(
     github_summary = (
         "[green]✓[/green] GitHub authentication preserved"
         if has_existing_token
-        else "[yellow]⚠[/yellow] GitHub authentication skipped"
+        else "[dim]ℹ GitHub authentication skipped (optional for public repos)[/dim]"
     )
 
     if advanced:
