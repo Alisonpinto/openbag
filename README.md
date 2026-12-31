@@ -181,6 +181,10 @@ Environment diagnostics (`openbag setup --check`) and the interactive OpenBag CL
 
 <div align="center">
   <img src="screenshot/proof.png" alt="OpenBag Environment Check and CLI Banner" width="820" />
+  <br /><br />
+  <img src="screenshot/proof1.png" alt="OpenBag Guided Setup and Model Selection" width="820" />
+  <br /><br />
+  <img src="screenshot/proof2.png" alt="OpenBag Setup Summary and Next Commands" width="820" />
 </div>
 
 ## License
