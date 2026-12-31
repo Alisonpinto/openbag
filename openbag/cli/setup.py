@@ -374,14 +374,16 @@ def run_setup_wizard(
         )
     )
 
+    initial_languages = ", ".join(settings.dev_languages)
     state: dict[str, str] = {
-        "languages": ", ".join(settings.dev_languages),
+        "languages": initial_languages or "Python, JavaScript",
         "experience": settings.dev_experience.value,
         "knowledge": ", ".join(settings.dev_knowledge),
         "ollama_model": settings.ollama_model,
         "ollama_base_url": settings.ollama_base_url,
         "embedding_model": settings.embedding_model,
     }
+    initial_state = {**state, "languages": initial_languages}
     changed_keys: set[str] = set()
     has_existing_token = settings.github_token is not None and bool(
         settings.github_token.get_secret_value()
@@ -478,9 +480,11 @@ def run_setup_wizard(
                     )
                     continue
 
-            if raw_val != state[key]:
-                state[key] = raw_val
+            state[key] = raw_val
+            if raw_val != initial_state[key]:
                 changed_keys.add(key)
+            else:
+                changed_keys.discard(key)
             idx += 1
         except (EOFError, KeyboardInterrupt):
             console.print("\n[yellow]Setup cancelled. No changes were saved.[/yellow]")

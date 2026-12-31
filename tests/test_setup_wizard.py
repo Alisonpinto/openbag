@@ -208,3 +208,22 @@ def test_cli_setup_check_non_interactive_and_welcome_status(monkeypatch, tmp_pat
     non_int = runner.invoke(app, ["setup", "--non-interactive"])
     assert non_int.exit_code == 0
     assert "Non-interactive check complete" in non_int.stdout
+
+
+def test_setup_languages_prompt_default_and_enter(monkeypatch, tmp_path: Path) -> None:
+    """Pressing Enter on the languages prompt accepts a real default and never echoes the label."""
+    cfg_path = tmp_path / "config.env"
+    monkeypatch.setenv("OPENBAG_CONFIG_FILE", str(cfg_path))
+    monkeypatch.delenv("OPENBAG_DEV_LANGUAGES", raising=False)
+    monkeypatch.setattr("openbag.cli.setup.OllamaClient.list_models", lambda self: [])
+
+    runner = CliRunner()
+    # Press Enter through all 7 prompts (languages, experience, knowledge, model, url, emb, github)
+    # then confirm save with 'y'.
+    result = runner.invoke(app, ["setup"], input="\n\n\n\n\n\n\ny\n")
+    assert result.exit_code == 0
+    assert "[Preferred programming languages]" not in result.stdout
+    assert "[Python, JavaScript]" in result.stdout
+
+    saved_text = cfg_path.read_text(encoding="utf-8")
+    assert 'OPENBAG_DEV_LANGUAGES=["Python", "JavaScript"]' in saved_text
