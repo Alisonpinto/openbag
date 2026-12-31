@@ -408,3 +408,37 @@ def test_setup_summary_embedding_hint_and_optional_github_info(monkeypatch, tmp_
     assert "ℹ GitHub authentication skipped (optional for public repos)" in out
     assert "⚠ GitHub authentication skipped" not in out
     assert not re.search(r"[⚠✓ℹ]\S", out)
+
+
+def test_setup_review_table_shows_updates_and_unchanged_defaults_note(
+    monkeypatch, tmp_path: Path
+) -> None:
+    """Review table displays updated keys and a dimmed note clarifying unchanged defaults."""
+    import httpx
+
+    cfg_path = tmp_path / "config.env"
+    monkeypatch.setenv("OPENBAG_CONFIG_FILE", str(cfg_path))
+    monkeypatch.delenv("OPENBAG_DEV_LANGUAGES", raising=False)
+    monkeypatch.delenv("OPENBAG_OLLAMA_MODEL", raising=False)
+    monkeypatch.setattr("openbag.cli.setup.OllamaClient.list_models", lambda self: [])
+    monkeypatch.setattr(
+        httpx,
+        "get",
+        lambda url, timeout=2.0: (_ for _ in ()).throw(httpx.ConnectError("offline")),
+    )
+
+    buf = StringIO()
+    answers = iter(["Python", "llama3.2", "y"])
+    ok = run_setup_wizard(
+        console=Console(file=buf, width=120, force_terminal=False),
+        config_path=cfg_path,
+        prompt_fn=lambda label, default: next(answers),
+    )
+    assert ok is True
+    out = buf.getvalue()
+    assert "Review Configuration Changes" in out
+    assert "OPENBAG_DEV_LANGUAGES" in out
+    assert "Existing/default values not listed above are kept unchanged in config.env" in out
+    assert "experience=beginner" in out
+    assert "endpoint=http://localhost:11434" in out
+    assert "embedding=BAAI/bge-small-en-v1.5" in out

@@ -628,6 +628,12 @@ def run_setup_wizard(
             display = "*** (configured)" if k == "OPENBAG_GITHUB_TOKEN" and v else (v or "Cleared")
             review.add_row(k, display)
     console.print(review)
+    console.print(
+        f"[dim](Existing/default values not listed above are kept unchanged in "
+        f"{target_cfg.name}: experience={state['experience']}, "
+        f"endpoint={state['ollama_base_url']}, "
+        f"embedding={state['embedding_model']}.)[/dim]"
+    )
 
     try:
         confirm = ask(f"Save configuration to {target_cfg}? [Y/n]", "y").strip().lower()
