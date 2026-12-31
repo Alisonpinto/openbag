@@ -23,8 +23,15 @@ def test_help_and_version() -> None:
     """Root help and version flags exit cleanly."""
     help_result = runner.invoke(app, ["--help"])
     assert help_result.exit_code == 0
-    assert "analyse" in help_result.stdout
+    assert "analyze" in help_result.stdout
     assert "explain-issue" in help_result.stdout
+
+    # Both primary 'analyze' and hidden alias 'analyse' invoke the same command
+    analyze_help = runner.invoke(app, ["analyze", "--help"])
+    analyse_help = runner.invoke(app, ["analyse", "--help"])
+    assert analyze_help.exit_code == 0
+    assert analyse_help.exit_code == 0
+    assert analyze_help.stdout.replace("analyze", "analyse") == analyse_help.stdout
 
     version_flag = runner.invoke(app, ["--version"])
     assert version_flag.exit_code == 0
