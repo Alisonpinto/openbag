@@ -12,6 +12,7 @@ from collections.abc import Callable
 from enum import Enum
 from pathlib import Path
 
+import httpx
 import typer
 from github import Auth, Github, GithubException
 from pydantic import BaseModel, Field
@@ -336,6 +337,44 @@ def _render_setup_summary(
     )
 
 
+_CODING_MODEL_KEYWORDS: tuple[str, ...] = (
+    "coder",
+    "code",
+    "starcoder",
+    "codellama",
+    "deepseek-coder",
+)
+
+
+def _detect_ollama_models(base_url: str, timeout: float = 2.0) -> list[str]:
+    """Query ``<base_url>/api/tags`` and return installed Ollama model names."""
+    url = f"{base_url.rstrip('/')}/api/tags"
+    try:
+        response = httpx.get(url, timeout=timeout)
+        response.raise_for_status()
+        payload = response.json()
+    except (httpx.HTTPError, ValueError, TypeError):
+        return []
+
+    raw_models = payload.get("models", []) if isinstance(payload, dict) else []
+    models: list[str] = []
+    for item in raw_models:
+        if isinstance(item, dict):
+            name = item.get("name")
+            if isinstance(name, str) and name.strip():
+                models.append(name.strip())
+    return models
+
+
+def _pick_default_ollama_model(models: list[str]) -> str:
+    """Return the first coding-oriented model if present, else the first installed model."""
+    for model in models:
+        lowered = model.lower()
+        if any(keyword in lowered for keyword in _CODING_MODEL_KEYWORDS):
+            return model
+    return models[0]
+
+
 def run_setup_wizard(
     console: Console,
     check_only: bool = False,
@@ -456,6 +495,52 @@ def run_setup_wizard(
                     console.print("[yellow]Please choose keep, replace, clear, or skip.[/yellow]")
                     continue
                 continue
+
+            if key == "ollama_model":
+                detected_models = _detect_ollama_models(state["ollama_base_url"])
+                if detected_models:
+                    default_model = _pick_default_ollama_model(detected_models)
+                    default_idx = detected_models.index(default_model) + 1
+                    console.print("\n[bold cyan]Detected local Ollama models:[/bold cyan]")
+                    for num, model_name in enumerate(detected_models, start=1):
+                        tag = " [green](recommended)[/green]" if model_name == default_model else ""
+                        console.print(f"  [bold]{num}[/bold]. {model_name}{tag}")
+                    raw_val = ask("Select Ollama model number or name", str(default_idx)).strip()
+                    low_val = raw_val.lower()
+                    if low_val == "cancel":
+                        console.print("[yellow]Setup cancelled. No changes were saved.[/yellow]")
+                        return False
+                    if low_val == "back":
+                        idx = max(0, idx - 1)
+                        continue
+                    if low_val == "skip":
+                        idx += 1
+                        continue
+                    if raw_val.isdigit():
+                        choice = int(raw_val)
+                        if 1 <= choice <= len(detected_models):
+                            raw_val = detected_models[choice - 1]
+                        else:
+                            console.print(
+                                f"[red]Please choose a number between 1 and "
+                                f"{len(detected_models)}, or enter a model name.[/red]"
+                            )
+                            continue
+                    elif not raw_val:
+                        raw_val = default_model
+
+                    state[key] = raw_val
+                    if raw_val != initial_state[key]:
+                        changed_keys.add(key)
+                    else:
+                        changed_keys.discard(key)
+                    idx += 1
+                    continue
+
+                console.print(
+                    "[dim]No local Ollama models detected (Ollama offline or no models "
+                    "pulled). Enter a model name manually.[/dim]"
+                )
 
             raw_val = ask(label, state[key]).strip()
             low_val = raw_val.lower()
