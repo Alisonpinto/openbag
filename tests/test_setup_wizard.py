@@ -227,3 +227,99 @@ def test_setup_languages_prompt_default_and_enter(monkeypatch, tmp_path: Path) -
 
     saved_text = cfg_path.read_text(encoding="utf-8")
     assert 'OPENBAG_DEV_LANGUAGES=["Python", "JavaScript"]' in saved_text
+
+
+def test_setup_ollama_auto_detects_coding_model_and_selects_default(
+    monkeypatch, tmp_path: Path
+) -> None:
+    """Queries /api/tags, lists detected models, and auto-defaults to a coding model."""
+    import httpx
+
+    cfg_path = tmp_path / "config.env"
+    monkeypatch.setenv("OPENBAG_CONFIG_FILE", str(cfg_path))
+    monkeypatch.delenv("OPENBAG_OLLAMA_MODEL", raising=False)
+    monkeypatch.setattr(
+        "openbag.cli.setup.OllamaClient.list_models",
+        lambda self: ["llama3.2:latest", "qwen2.5-coder:3b", "mistral:latest"],
+    )
+
+    class FakeResponse:
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict:
+            return {
+                "models": [
+                    {"name": "llama3.2:latest"},
+                    {"name": "qwen2.5-coder:3b"},
+                    {"name": "mistral:latest"},
+                ]
+            }
+
+    requested_urls: list[str] = []
+
+    def fake_get(url: str, timeout: float = 2.0) -> FakeResponse:
+        requested_urls.append(url)
+        return FakeResponse()
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+
+    runner = CliRunner()
+    # Accept defaults for all prompts (Enter on model selection picks default index 2)
+    result = runner.invoke(app, ["setup"], input="\n\n\n\n\n\n\ny\n")
+    assert result.exit_code == 0
+    assert any(u.endswith("/api/tags") for u in requested_urls)
+    assert "1. llama3.2:latest" in result.stdout
+    assert "2. qwen2.5-coder:3b (recommended)" in result.stdout
+    assert "3. mistral:latest" in result.stdout
+
+    saved_text = cfg_path.read_text(encoding="utf-8")
+    assert "OPENBAG_OLLAMA_MODEL=qwen2.5-coder:3b" in saved_text
+
+
+def test_setup_ollama_offline_and_empty_models_fallback_to_manual(
+    monkeypatch, tmp_path: Path
+) -> None:
+    """Falls back cleanly to manual model prompt when Ollama is offline or has no models."""
+    import httpx
+
+    cfg_path = tmp_path / "config.env"
+    monkeypatch.setenv("OPENBAG_CONFIG_FILE", str(cfg_path))
+    monkeypatch.delenv("OPENBAG_OLLAMA_MODEL", raising=False)
+    monkeypatch.setattr("openbag.cli.setup.OllamaClient.list_models", lambda self: [])
+
+    # Case 1: Connection error
+    def fail_get(url: str, timeout: float = 2.0):
+        raise httpx.ConnectError("Connection refused")
+
+    monkeypatch.setattr(httpx, "get", fail_get)
+    buf1 = StringIO()
+    answers1 = iter(["skip", "skip", "skip", "codellama:7b", "skip", "skip", "skip", "y"])
+    ok1 = run_setup_wizard(
+        console=Console(file=buf1, width=100, force_terminal=False),
+        config_path=cfg_path,
+        prompt_fn=lambda label, default: next(answers1),
+    )
+    assert ok1 is True
+    assert "No local Ollama models detected" in buf1.getvalue()
+    assert "OPENBAG_OLLAMA_MODEL=codellama:7b" in cfg_path.read_text(encoding="utf-8")
+
+    # Case 2: Empty models list from /api/tags
+    class EmptyResponse:
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict:
+            return {"models": []}
+
+    monkeypatch.setattr(httpx, "get", lambda url, timeout=2.0: EmptyResponse())
+    buf2 = StringIO()
+    answers2 = iter(["skip", "skip", "skip", "mistral:latest", "skip", "skip", "skip", "y"])
+    ok2 = run_setup_wizard(
+        console=Console(file=buf2, width=100, force_terminal=False),
+        config_path=cfg_path,
+        prompt_fn=lambda label, default: next(answers2),
+    )
+    assert ok2 is True
+    assert "No local Ollama models detected" in buf2.getvalue()
+    assert "OPENBAG_OLLAMA_MODEL=mistral:latest" in cfg_path.read_text(encoding="utf-8")
