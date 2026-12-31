@@ -286,7 +286,7 @@ def ask_command(
         console.print(
             Panel(
                 f"No indexed chunks found for [bold]{repo_name}[/bold].\n"
-                f"Run [cyan]openbag analyse {repo}[/cyan] first.",
+                f"Run [cyan]openbag analyze {repo}[/cyan] first.",
                 title="No Index Found",
                 border_style="yellow",
             )
@@ -626,7 +626,7 @@ def explain_symbol_command(
         console.print(
             Panel(
                 f"No indexed chunks found for [bold]{repo_name}[/bold].\n"
-                f"Run [cyan]openbag analyse {repo}[/cyan] first.",
+                f"Run [cyan]openbag analyze {repo}[/cyan] first.",
                 title="No Index Found",
                 border_style="yellow",
             )
@@ -1359,7 +1359,8 @@ def register_commands(app: typer.Typer) -> None:
     app.command(name="version")(version_command)
     app.command(name="config")(config_command)
     app.command(name="setup")(setup_command)
-    app.command(name="analyse")(analyse_command)
+    app.command(name="analyze")(analyse_command)
+    app.command(name="analyse", hidden=True)(analyse_command)
     app.command(name="architecture")(architecture_command)
     app.command(name="technologies")(technologies_command)
     app.command(name="onboard")(onboard_command)

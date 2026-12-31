@@ -320,7 +320,7 @@ def _render_setup_summary(
         f"({report.embedding_model_check.detail})"
     )
     if report.embedding_model_check.status != CheckStatus.OK:
-        emb_line += "\n  [dim]Will download automatically on first 'openbag analyse'[/dim]"
+        emb_line += "\n  [dim]Will download automatically on first 'openbag analyze'[/dim]"
 
     lines = [
         f"{_status_badge(report.python_check.status)} Python environment",
@@ -336,7 +336,7 @@ def _render_setup_summary(
     console.print(f"[dim]Configuration stored at: {config_path}[/dim]")
     console.print(
         "\n[bold]Suggested next commands:[/bold]\n"
-        "  • [cyan]openbag analyse .[/cyan]\n"
+        "  • [cyan]openbag analyze .[/cyan]\n"
         '  • [cyan]openbag ask "Explain this repository"[/cyan]\n'
         "  • [cyan]openbag recommend[/cyan]\n"
         "  • [cyan]openbag start-contributing[/cyan]"
