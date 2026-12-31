@@ -375,3 +375,33 @@ def test_setup_quick_mode_two_prompts_and_advanced_flag(monkeypatch, tmp_path: P
     assert "Ollama endpoint URL" in adv_res.stdout
     assert "Embedding model" in adv_res.stdout
     assert "GitHub personal access token" in adv_res.stdout
+
+
+def test_setup_summary_embedding_hint_and_optional_github_info(monkeypatch, tmp_path: Path) -> None:
+    """Shows auto-download hint for uncached embeddings and neutral info for skipped GitHub."""
+    import httpx
+
+    cfg_path = tmp_path / "config.env"
+    monkeypatch.setenv("OPENBAG_CONFIG_FILE", str(cfg_path))
+    monkeypatch.setenv("HF_HOME", str(tmp_path / "empty_hf"))
+    monkeypatch.delenv("OPENBAG_GITHUB_TOKEN", raising=False)
+    monkeypatch.setattr("openbag.cli.setup.OllamaClient.list_models", lambda self: [])
+    monkeypatch.setattr(
+        httpx,
+        "get",
+        lambda url, timeout=2.0: (_ for _ in ()).throw(httpx.ConnectError("offline")),
+    )
+
+    answers = iter(["skip", "skip", "y"])
+    buf = StringIO()
+    ok = run_setup_wizard(
+        console=Console(file=buf, width=100, force_terminal=False),
+        config_path=cfg_path,
+        prompt_fn=lambda label, default: next(answers),
+    )
+    assert ok is True
+    out = buf.getvalue()
+    assert "⚠ Embedding model (" in out
+    assert "Will download automatically on first 'openbag analyse'" in out
+    assert "ℹ GitHub authentication skipped (optional for public repos)" in out
+    assert "⚠ GitHub authentication skipped" not in out
