@@ -379,6 +379,7 @@ def run_setup_wizard(
     console: Console,
     check_only: bool = False,
     non_interactive: bool = False,
+    advanced: bool = False,
     config_path: Path | None = None,
     prompt_fn: Callable[[str, str], str] | None = None,
     secret_prompt_fn: Callable[[str], str] | None = None,
@@ -435,15 +436,25 @@ def run_setup_wizard(
         else "[yellow]⚠[/yellow] GitHub authentication skipped"
     )
 
-    steps: list[tuple[str, str]] = [
-        ("languages", "Preferred programming languages (comma-separated)"),
-        ("experience", "Developer experience level (beginner / intermediate / advanced)"),
-        ("knowledge", "Known skills & technologies (comma-separated)"),
-        ("ollama_model", "Default Ollama LLM model"),
-        ("ollama_base_url", "Ollama endpoint URL"),
-        ("embedding_model", "Embedding model"),
-        ("github", "GitHub authentication"),
-    ]
+    if advanced:
+        steps: list[tuple[str, str]] = [
+            ("languages", "Preferred programming languages (comma-separated)"),
+            ("experience", "Developer experience level (beginner / intermediate / advanced)"),
+            ("knowledge", "Known skills & technologies (comma-separated)"),
+            ("ollama_model", "Default Ollama LLM model"),
+            ("ollama_base_url", "Ollama endpoint URL"),
+            ("embedding_model", "Embedding model"),
+            ("github", "GitHub authentication"),
+        ]
+    else:
+        console.print(
+            "[dim]Tip: Run [bold]openbag setup --advanced[/bold] to customize endpoint URL, "
+            "embedding model, skills, or GitHub token.[/dim]"
+        )
+        steps = [
+            ("languages", "Preferred programming languages (comma-separated)"),
+            ("ollama_model", "Default Ollama LLM model"),
+        ]
 
     idx = 0
     while idx < len(steps):
@@ -540,6 +551,12 @@ def run_setup_wizard(
                 console.print(
                     "[dim]No local Ollama models detected (Ollama offline or no models "
                     "pulled). Enter a model name manually.[/dim]"
+                )
+
+            if key == "languages":
+                console.print(
+                    "[dim]OpenBag uses your preferred languages to recommend matching "
+                    "issues and repositories.[/dim]"
                 )
 
             raw_val = ask(label, state[key]).strip()
