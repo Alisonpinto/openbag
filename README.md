@@ -4,7 +4,17 @@
 
 OpenBag combines local-first Retrieval-Augmented Generation (RAG), Tree-sitter source-code parsing, ChromaDB vector search, GitHub API integration, and local LLM inference via Ollama to help developers explore unfamiliar codebases and find issues suited to their skills.
 
-![OpenBag Terminal Interface](screenshot/image.png)
+<div align="center">
+<pre style="display:inline-block;text-align:center;background:#1e1e1e;color:#e5e7eb;padding:16px 24px;border-radius:8px;"> ██████╗ ██████╗ ███████╗███╗   ██╗<span style="color:#d97757;">██████╗  █████╗  ██████╗ </span>
+██╔═══██╗██╔══██╗██╔════╝████╗  ██║<span style="color:#d97757;">██╔══██╗██╔══██╗██╔════╝ </span>
+██║   ██║██████╔╝█████╗  ██╔██╗ ██║<span style="color:#d97757;">██████╔╝███████║██║  ███╗</span>
+██║   ██║██╔═══╝ ██╔══╝  ██║╚██╗██║<span style="color:#d97757;">██╔══██╗██╔══██║██║   ██║</span>
+╚██████╔╝██║     ███████╗██║ ╚████║<span style="color:#d97757;">██████╔╝██║  ██║╚██████╔╝</span>
+ ╚═════╝ ╚═╝     ╚══════╝╚═╝  ╚═══╝<span style="color:#d97757;">╚═════╝ ╚═╝  ╚═╝ ╚═════╝ </span>
+
+<b>Open<span style="color:#d97757;">Bag</span></b> <span style="color:#9ca3af;">v0.1.0  ·  Your Open-Source Contribution Companion</span>
+<span style="color:#9ca3af;">Model:</span> qwen2.5-coder:3b <span style="color:#22c55e;">● connected</span>   <span style="color:#9ca3af;">Dir:</span> ~/Documents\openbag</pre>
+</div>
 
 ## Prerequisites
 
