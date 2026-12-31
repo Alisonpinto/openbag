@@ -379,6 +379,8 @@ def test_setup_quick_mode_two_prompts_and_advanced_flag(monkeypatch, tmp_path: P
 
 def test_setup_summary_embedding_hint_and_optional_github_info(monkeypatch, tmp_path: Path) -> None:
     """Shows auto-download hint for uncached embeddings and neutral info for skipped GitHub."""
+    import re
+
     import httpx
 
     cfg_path = tmp_path / "config.env"
@@ -405,3 +407,4 @@ def test_setup_summary_embedding_hint_and_optional_github_info(monkeypatch, tmp_
     assert "Will download automatically on first 'openbag analyse'" in out
     assert "ℹ GitHub authentication skipped (optional for public repos)" in out
     assert "⚠ GitHub authentication skipped" not in out
+    assert not re.search(r"[⚠✓ℹ]\S", out)
