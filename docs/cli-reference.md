@@ -7,7 +7,7 @@
 | `openbag version` / `--version` | Show the installed OpenBag version. |
 | `openbag config` | Display active configuration with secrets masked. |
 | `openbag setup` | Run the guided first-time setup wizard (`--check`, `--non-interactive`). |
-| `openbag analyse <target>` | Inspect a local Git repo or GitHub URL, parse files, chunk code, and index into ChromaDB (`--no-index` to skip indexing). |
+| `openbag analyze <target>` | Inspect a local Git repo or GitHub URL, parse files, chunk code, and index into ChromaDB (`--no-index` to skip indexing; `analyse` is supported as an alias). |
 | `openbag architecture [target]` | Generate directory tree, entry points, important modules, internal relationships, and Mermaid/Markdown architecture maps (`--depth`, `--format`, `--output`, `--max-nodes`, `--index/--no-index`). |
 | `openbag technologies [target]` | Detect languages, frameworks, dependencies, package managers, and build tools without executing repository code. |
 | `openbag onboard [target]` | Generate a contributor onboarding guide with key files, setup/test commands, and reading order (`--format`, `--output`, `--model`, `--ai/--no-ai`). |

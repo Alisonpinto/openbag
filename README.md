@@ -38,7 +38,7 @@ OpenBag combines local-first Retrieval-Augmented Generation (RAG), Tree-sitter s
    ```
 4. **Verify the connection**:
    - Launch `openbag` and check the welcome banner (`● connected`) or run `/retry` inside the interactive shell.
-   - Or run `openbag analyse .` followed by `openbag ask "Explain the project architecture"`.
+   - Or run `openbag analyze .` followed by `openbag ask "Explain the project architecture"`.
 
 ### Troubleshooting Ollama
 
@@ -116,8 +116,8 @@ openbag config
 
 ```bash
 # Analyse and index a local repository or GitHub URL
-openbag analyse .
-openbag analyse https://github.com/owner/repository
+openbag analyze .
+openbag analyze https://github.com/owner/repository
 
 # Generate repository architecture map, entry points, and Mermaid diagram
 openbag architecture .
@@ -174,6 +174,14 @@ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/pytest -m "integration and not live" 
 ```
 
 See [docs/testing.md](docs/testing.md) for live Ollama/GitHub test instructions and [docs/security-and-privacy.md](docs/security-and-privacy.md) for security, credential handling, and local data privacy details.
+
+## Live Demo & Proof
+
+Environment diagnostics (`openbag setup --check`) and the interactive OpenBag CLI launch screen running locally with Ollama:
+
+<div align="center">
+  <img src="screenshot/proof.png" alt="OpenBag Environment Check and CLI Banner" width="820" />
+</div>
 
 ## License
 
