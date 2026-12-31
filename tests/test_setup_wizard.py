@@ -404,7 +404,8 @@ def test_setup_summary_embedding_hint_and_optional_github_info(monkeypatch, tmp_
     assert ok is True
     out = buf.getvalue()
     assert "⚠ Embedding model (" in out
-    assert "Will download automatically on first 'openbag analyse'" in out
+    assert "Will download automatically on first 'openbag analyze'" in out
+    assert "openbag analyze ." in out
     assert "ℹ GitHub authentication skipped (optional for public repos)" in out
     assert "⚠ GitHub authentication skipped" not in out
     assert not re.search(r"[⚠✓ℹ]\S", out)
