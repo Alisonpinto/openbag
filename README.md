@@ -102,6 +102,8 @@ openbag --help
 openbag setup
 ```
 
+> **Automated Environment Management:** The installer prefers `uv` (`uv tool install`) when available, then `pipx`, and otherwise creates an isolated virtual environment (`~/.local/share/openbag/venv` on Linux/macOS or `%LOCALAPPDATA%\openbag\venv` on Windows) without modifying system Python. To cleanly reset and reinstall, remove that environment (`uv tool uninstall openbag` or `rm -rf ~/.local/share/openbag/venv ~/.local/bin/openbag`) and re-run the installer.
+
 ### Manual / Development Install
 
 ```bash

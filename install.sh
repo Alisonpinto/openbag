@@ -17,20 +17,17 @@ err() {
     printf "\033[1;31mError:\033[0m %s\n" "$1" >&2
 }
 
-if ! command -v python3 >/dev/null 2>&1; then
-    err "python3 is not installed."
-    echo "Install Python 3.10+ first:" >&2
-    echo "  Ubuntu/Debian: sudo apt update && sudo apt install -y python3 python3-venv" >&2
-    echo "  Fedora/RHEL:   sudo dnf install -y python3" >&2
-    echo "  macOS:         brew install python@3.12" >&2
-    exit 1
-fi
-
-if ! python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)'; then
-    PY_VER="$(python3 -c 'import sys; print(".".join(map(str, sys.version_info[:3])))')"
-    err "Python 3.10+ is required (found Python $PY_VER)."
-    exit 1
-fi
+find_compatible_python() {
+    for candidate in python3 python3.13 python3.12 python3.11 python3.10; do
+        if command -v "$candidate" >/dev/null 2>&1; then
+            if "$candidate" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' 2>/dev/null; then
+                command -v "$candidate"
+                return 0
+            fi
+        fi
+    done
+    return 1
+}
 
 if ! command -v git >/dev/null 2>&1; then
     err "git is required to install OpenBag from GitHub."
@@ -38,46 +35,74 @@ if ! command -v git >/dev/null 2>&1; then
     exit 1
 fi
 
-if command -v pipx >/dev/null 2>&1; then
-    info "Detected pipx — installing OpenBag via pipx..."
-    if ! pipx install --force "git+$REPO_URL"; then
-        err "pipx failed to install OpenBag. Check your network connection or git access."
+if command -v uv >/dev/null 2>&1; then
+    info "Detected uv — installing OpenBag in an isolated uv tool environment..."
+    if ! uv tool install --force --python ">=3.10" "git+$REPO_URL"; then
+        err "uv failed to install OpenBag."
+        echo "Troubleshooting:" >&2
+        echo "  • Ensure Python 3.10+ is available or run: uv python install 3.12" >&2
+        echo "  • Check network/git access and retry, or reset with: uv tool uninstall openbag" >&2
         exit 1
     fi
     if ! command -v openbag >/dev/null 2>&1; then
         warn "openbag is not yet on your PATH."
-        echo "Run: pipx ensurepath && export PATH=\"\$HOME/.local/bin:\$PATH\""
+        echo "Run: uv tool update-shell && export PATH=\"\$HOME/.local/bin:\$PATH\""
     fi
 else
-    info "Creating isolated virtual environment at $VENV_DIR..."
-    mkdir -p "$(dirname "$VENV_DIR")" "$BIN_DIR"
-    if ! python3 -m venv "$VENV_DIR"; then
-        err "Failed to create virtual environment."
-        echo "On Debian/Ubuntu, you may need: sudo apt install -y python3-venv" >&2
+    if ! PYTHON_BIN="$(find_compatible_python)"; then
+        err "Python 3.10+ is required, but no compatible interpreter was found."
+        echo "Install Python 3.10+ first:" >&2
+        echo "  Ubuntu/Debian: sudo apt update && sudo apt install -y python3 python3-venv" >&2
+        echo "  Fedora/RHEL:   sudo dnf install -y python3" >&2
+        echo "  macOS:         brew install python@3.12" >&2
         exit 1
     fi
 
-    info "Installing OpenBag from GitHub..."
-    if ! "$VENV_DIR/bin/pip" install --upgrade pip >/dev/null 2>&1; then
-        warn "Could not upgrade pip; continuing with bundled pip."
-    fi
-    if ! "$VENV_DIR/bin/pip" install --upgrade "git+$REPO_URL"; then
-        err "pip install failed. Check your internet connection and git availability."
-        exit 1
-    fi
+    if command -v pipx >/dev/null 2>&1; then
+        info "Detected pipx — installing OpenBag via pipx ($PYTHON_BIN)..."
+        if ! pipx install --force --python "$PYTHON_BIN" "git+$REPO_URL"; then
+            err "pipx failed to install OpenBag. Check your network connection or dependency resolution."
+            echo "To reset a broken pipx install: pipx uninstall openbag" >&2
+            exit 1
+        fi
+        if ! command -v openbag >/dev/null 2>&1; then
+            warn "openbag is not yet on your PATH."
+            echo "Run: pipx ensurepath && export PATH=\"\$HOME/.local/bin:\$PATH\""
+        fi
+    else
+        info "Creating isolated virtual environment at $VENV_DIR ($PYTHON_BIN)..."
+        mkdir -p "$(dirname "$VENV_DIR")" "$BIN_DIR"
+        if ! "$PYTHON_BIN" -m venv "$VENV_DIR"; then
+            err "Failed to create virtual environment."
+            echo "On Debian/Ubuntu, you may need: sudo apt install -y python3-venv" >&2
+            exit 1
+        fi
 
-    ln -sf "$VENV_DIR/bin/openbag" "$BIN_DIR/openbag"
-    info "Linked openbag binary to $BIN_DIR/openbag"
+        info "Installing OpenBag into isolated venv (system Python will not be modified)..."
+        if ! "$VENV_DIR/bin/pip" install --upgrade pip >/dev/null 2>&1; then
+            warn "Could not upgrade pip; continuing with bundled pip."
+        fi
+        if ! "$VENV_DIR/bin/pip" install --upgrade "git+$REPO_URL"; then
+            err "Dependency installation failed."
+            echo "Troubleshooting:" >&2
+            echo "  • Verify Python 3.10+ and network/git connectivity." >&2
+            echo "  • To reset cleanly: rm -rf \"$VENV_DIR\" \"$BIN_DIR/openbag\"" >&2
+            exit 1
+        fi
 
-    case ":$PATH:" in
-        *":$BIN_DIR:"*) ;;
-        *)
-            warn "$BIN_DIR is not in your PATH."
-            echo "Add it to your current shell with:"
-            echo "  export PATH=\"\$HOME/.local/bin:\$PATH\""
-            echo "To make it permanent, append that line to ~/.bashrc or ~/.zshrc."
-            ;;
-    esac
+        ln -sf "$VENV_DIR/bin/openbag" "$BIN_DIR/openbag"
+        info "Linked openbag binary to $BIN_DIR/openbag"
+
+        case ":$PATH:" in
+            *":$BIN_DIR:"*) ;;
+            *)
+                warn "$BIN_DIR is not in your PATH."
+                echo "Add it to your current shell with:"
+                echo "  export PATH=\"\$HOME/.local/bin:\$PATH\""
+                echo "To make it permanent, append that line to ~/.bashrc or ~/.zshrc."
+                ;;
+        esac
+    fi
 fi
 
 info "OpenBag installed successfully!"
