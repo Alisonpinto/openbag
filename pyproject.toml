@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "openbag"
-version = "0.1.0"
+dynamic = ["version"]
 description = "AI-powered CLI assistant for understanding open-source repositories and discovering contribution opportunities."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -50,6 +50,9 @@ openbag = "openbag.main:app"
 
 [tool.setuptools.packages.find]
 include = ["openbag*"]
+
+[tool.setuptools.dynamic]
+version = { attr = "openbag.__version__" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

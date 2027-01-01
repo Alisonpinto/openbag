@@ -19,12 +19,20 @@ from openbag.vectorstore import StoredMatch
 runner = CliRunner()
 
 
-def test_help_and_version() -> None:
-    """Root help and version flags exit cleanly."""
+def test_help_and_version(tmp_path: Path) -> None:
+    """Root help (-h/--help), version (-v/--version), setup, and analyze flags exit cleanly."""
+    import subprocess
+    import sys
+
     help_result = runner.invoke(app, ["--help"])
     assert help_result.exit_code == 0
     assert "analyze" in help_result.stdout
+    assert "setup" in help_result.stdout
     assert "explain-issue" in help_result.stdout
+
+    short_help = runner.invoke(app, ["-h"])
+    assert short_help.exit_code == 0
+    assert "analyze" in short_help.stdout
 
     # Both primary 'analyze' and hidden alias 'analyse' invoke the same command
     analyze_help = runner.invoke(app, ["analyze", "--help"])
@@ -33,13 +41,33 @@ def test_help_and_version() -> None:
     assert analyse_help.exit_code == 0
     assert analyze_help.stdout.replace("analyze", "analyse") == analyse_help.stdout
 
+    setup_help = runner.invoke(app, ["setup", "--help"])
+    assert setup_help.exit_code == 0
+    assert "--check" in setup_help.stdout
+    assert "--advanced" in setup_help.stdout
+
     version_flag = runner.invoke(app, ["--version"])
     assert version_flag.exit_code == 0
     assert __version__ in version_flag.stdout
 
+    short_version = runner.invoke(app, ["-v"])
+    assert short_version.exit_code == 0
+    assert __version__ in short_version.stdout
+
     version_cmd = runner.invoke(app, ["version"])
     assert version_cmd.exit_code == 0
     assert __version__ in version_cmd.stdout
+
+    # Subprocess invocation from outside the repo root works cleanly
+    proc = subprocess.run(
+        [sys.executable, "-m", "openbag", "-v"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0
+    assert __version__ in proc.stdout
 
 
 def test_config_command_masks_token(monkeypatch, tmp_path: Path) -> None:
