@@ -75,6 +75,35 @@ Select an issue to explore (1-1, or 'q' to quit): 1
 
 ## Installation
 
+### One-Command Install
+
+**Linux / macOS:**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Alisonpinto/openbag/main/install.sh | bash
+```
+
+**Windows (PowerShell):**
+
+```powershell
+irm https://raw.githubusercontent.com/Alisonpinto/openbag/main/install.ps1 | iex
+```
+
+**Direct `pipx` alternative:**
+
+```bash
+pipx install git+https://github.com/Alisonpinto/openbag.git
+```
+
+**Verify installation:**
+
+```bash
+openbag --help
+openbag setup
+```
+
+### Manual / Development Install
+
 ```bash
 git clone https://github.com/Alisonpinto/openbag.git
 cd openbag
