@@ -16,6 +16,7 @@ app = typer.Typer(
     help="AI-powered CLI assistant for understanding open-source repositories.",
     no_args_is_help=False,
     rich_markup_mode="rich",
+    context_settings={"help_option_names": ["-h", "--help"]},
 )
 
 
